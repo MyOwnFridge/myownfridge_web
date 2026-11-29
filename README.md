@@ -4,7 +4,9 @@
 
 ## 스택
 
-Next.js (App Router, JavaScript) · Emotion · GSAP · Material Icons · Next.js API · PostgreSQL + Prisma · Auth.js
+Next.js (App Router, JavaScript) · Emotion · GSAP · Material Icons
+
+백엔드(Django + PostgreSQL)는 [myownfridge_api](https://github.com/MyOwnFridge/myownfridge_api). 화면이 데이터를 쓰려면 백엔드도 같이 켜 둬야 한다 (http://localhost:8000).
 
 ## 처음 실행하기
 
@@ -20,13 +22,12 @@ npm run dev
 
 ## 폴더
 
-| 폴더       | 용도                                   |
-| ---------- | -------------------------------------- |
-| `app/`     | 화면. `app/fridge/page.js` → `/fridge` |
-| `app/api/` | 백엔드 API (`route.js`)                |
-| `lib/`     | 공용 코드 (DB 연결, 추천 계산 등)      |
-| `data/`    | 레시피 JSON                            |
-| `public/`  | 이미지·아이콘 파일                     |
+| 폴더      | 용도                                      |
+| --------- | ----------------------------------------- |
+| `app/`    | 화면. `app/fridge/page.js` → `/fridge`    |
+| `lib/`    | 공용 코드 (백엔드 API 호출, 추천 계산 등) |
+| `data/`   | 레시피 JSON                               |
+| `public/` | 이미지·아이콘 파일                        |
 
 ## 규칙
 
