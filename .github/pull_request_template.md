@@ -14,4 +14,3 @@ Closes #
 
 - [ ] develop 최신 내용을 받아 왔다 (`git pull origin develop`)
 - [ ] `npm run lint` 통과
-- [ ] 로그인한 사용자 데이터만 읽고 쓴다 (API 작업일 때)
