@@ -13,25 +13,40 @@ const RECIPES = [
   { id: 5, name: "닭갈비", image: "/images/food-5.png" },
 ];
 
+// 첫·마지막 요리 옆이 비지 않게 채우는 장식 사진 (선택할 수 없다)
+const BEFORE = [1, 2, 3].map((i) => `/images/edge-${i}.jpg`);
+const AFTER = [4, 5, 6].map((i) => `/images/edge-${i}.jpg`);
+
 const CARD_W = 341;
 const GAP = 52;
 
 export default function RecipeCarousel() {
   const [index, setIndex] = useState(2); // 가운데 사진부터 시작 (피그마와 같게)
   const n = RECIPES.length;
-  // 끝에서 다음을 누르면 처음으로, 처음에서 이전을 누르면 끝으로 간다
-  const move = (d) => setIndex((i) => (i + d + n) % n);
+  // 첫 요리와 마지막 요리에서 멈춘다
+  const move = (d) => setIndex((i) => Math.min(Math.max(i + d, 0), n - 1));
+  const filler = (src) => (
+    <li key={src} aria-hidden>
+      <Image src={src} alt="" width={CARD_W} height={600} />
+    </li>
+  );
 
   return (
     <div>
       <Viewport>
         {/* 지금 사진이 화면 가운데에 오도록 줄 전체를 왼쪽으로 민다 */}
-        <List style={{ transform: `translateX(-${index * (CARD_W + GAP) + CARD_W / 2}px)` }}>
+        <List
+          style={{
+            transform: `translateX(-${(BEFORE.length + index) * (CARD_W + GAP) + CARD_W / 2}px)`,
+          }}
+        >
+          {BEFORE.map(filler)}
           {RECIPES.map((r, i) => (
             <li key={r.id} aria-hidden={i !== index}>
               <Image src={r.image} alt={r.name} width={CARD_W} height={600} priority={i === 2} />
             </li>
           ))}
+          {AFTER.map(filler)}
         </List>
         {/* 위아래 흰 타원이 사진 가장자리를 둥글게 깎아 낸다 */}
         <CurveTop src="/images/curve-top.svg" alt="" width={1920} height={70} />
@@ -39,13 +54,19 @@ export default function RecipeCarousel() {
       </Viewport>
 
       <Controls>
-        <Arrow type="button" onClick={() => move(-1)} aria-label="이전 요리">
+        <Arrow type="button" onClick={() => move(-1)} disabled={index === 0} aria-label="이전 요리">
           <Image src="/icons/arrow.svg" alt="" width={24} height={28} />
         </Arrow>
         <span aria-live="polite">
           {index + 1} / {n}
         </span>
-        <Arrow type="button" onClick={() => move(1)} aria-label="다음 요리" $flip>
+        <Arrow
+          type="button"
+          onClick={() => move(1)}
+          disabled={index === n - 1}
+          aria-label="다음 요리"
+          $flip
+        >
           <Image src="/icons/arrow.svg" alt="" width={24} height={28} />
         </Arrow>
       </Controls>
@@ -55,6 +76,8 @@ export default function RecipeCarousel() {
 
 const Viewport = styled.div`
   position: relative;
+  max-width: 1920px; /* 피그마 너비. 화면을 축소해도 이 바깥에는 사진이 안 보인다 */
+  margin: 0 auto;
   height: 668px;
   overflow: hidden;
 `;
@@ -116,6 +139,11 @@ const Arrow = styled.button`
   border-radius: 50%;
   background: #fff;
   cursor: pointer;
+
+  &:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
 
   img {
     transform: ${(p) => (p.$flip ? "scaleX(-1)" : "none")};
