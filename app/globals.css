@@ -1,6 +1,8 @@
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css");
+
 /* 색·글꼴·간격은 여기에만 둔다. 값은 피그마 스타일이 확정되면 바꾼다. */
 :root {
-  --color-main: #2e7d32;
+  --color-main: #2c8058;
   --color-warning: #d32f2f;
   --color-text: #1a1a1a;
   --color-gray-100: #f5f5f5;
@@ -22,9 +24,7 @@
 }
 
 body {
-  max-width: 480px;
   min-height: 100vh;
-  margin: 0 auto;
   color: var(--color-text);
   background: var(--color-bg);
   font-family:

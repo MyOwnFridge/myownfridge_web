@@ -1,0 +1,139 @@
+"use client";
+
+import styled from "@emotion/styled";
+import Image from "next/image";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+const MENU = [
+  { label: "레시피 찾기", href: "/recipes" },
+  { label: "내 냉장고", href: "/fridge" },
+  { label: "장보기 목록", href: "/shopping" },
+  { label: "마이페이지", href: "/mypage" },
+];
+
+export const HEADER_HEIGHT = 141;
+
+export default function Header() {
+  const [hidden, setHidden] = useState(false);
+
+  useEffect(() => {
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      // 아래로 스크롤하면 숨기고, 위로 올리면 다시 보여 준다 (맨 위 근처에서는 항상 보임)
+      setHidden(y > lastY && y > HEADER_HEIGHT);
+      lastY = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  return (
+    <Bar $hidden={hidden}>
+      <Inner>
+        <Logo href="/">
+          <Image src="/icons/fridge.svg" alt="" width={51} height={46} />
+          <span>나만의 냉장고</span>
+        </Logo>
+
+        <Search action="/recipes">
+          <input name="q" placeholder="재료를 입력하고 Enter" aria-label="재료 검색" />
+          <button type="submit" aria-label="검색">
+            <Image src="/icons/search.svg" alt="" width={47} height={47} />
+          </button>
+        </Search>
+
+        <Nav>
+          {MENU.map((m) => (
+            <Link key={m.href} href={m.href}>
+              {m.label}
+            </Link>
+          ))}
+        </Nav>
+
+        <Login href="/login" aria-label="로그인">
+          <Image src="/icons/login.svg" alt="" width={63} height={66} />
+        </Login>
+      </Inner>
+    </Bar>
+  );
+}
+
+const Bar = styled.header`
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  height: ${HEADER_HEIGHT}px;
+  background: var(--color-bg);
+  transform: translateY(${(p) => (p.$hidden ? "-100%" : "0")});
+  transition: transform 0.3s;
+`;
+
+const Inner = styled.div`
+  display: flex;
+  align-items: center;
+  max-width: 1920px;
+  height: 100%;
+  margin: 0 auto;
+  padding: 0 77px 0 49px;
+`;
+
+const Logo = styled(Link)`
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: -1px;
+`;
+
+const Search = styled.form`
+  display: flex;
+  align-items: center;
+  width: 444px;
+  height: 65px;
+  margin-left: 42px;
+  padding: 0 10px 0 35px;
+  border-radius: 999px;
+  background: #f3f3f6;
+
+  input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    font: inherit;
+    font-size: 20px;
+    letter-spacing: -0.5px;
+    outline: none;
+  }
+
+  input::placeholder {
+    color: #81808b;
+  }
+
+  button {
+    display: flex;
+    border: none;
+    background: none;
+    cursor: pointer;
+  }
+`;
+
+const Nav = styled.nav`
+  display: flex;
+  gap: 62px;
+  margin-left: 58px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+`;
+
+const Login = styled(Link)`
+  display: flex;
+  margin-left: auto;
+`;
