@@ -78,7 +78,7 @@ const Inner = styled.div`
   max-width: 1920px;
   height: 100%;
   margin: 0 auto;
-  padding: 0 77px 0 49px;
+  padding: 0 77px 0 86px; /* 로고 왼쪽 끝을 아래 큰 제목의 왼쪽 끝에 맞춘다 */
 `;
 
 const Logo = styled(Link)`
