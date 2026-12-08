@@ -3,6 +3,7 @@
 import styled from "@emotion/styled";
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const MENU = [
@@ -16,6 +17,7 @@ export const HEADER_HEIGHT = 141;
 
 export default function Header() {
   const [hidden, setHidden] = useState(false);
+  const pathname = usePathname();
 
   useEffect(() => {
     let lastY = window.scrollY;
@@ -46,7 +48,11 @@ export default function Header() {
 
         <Nav>
           {MENU.map((m) => (
-            <Link key={m.href} href={m.href}>
+            <Link
+              key={m.href}
+              href={m.href}
+              aria-current={pathname === m.href ? "page" : undefined}
+            >
               {m.label}
             </Link>
           ))}
@@ -78,7 +84,7 @@ const Inner = styled.div`
   max-width: 1920px;
   height: 100%;
   margin: 0 auto;
-  padding: 0 77px 0 49px;
+  padding: 0 var(--page-right) 0 var(--page-left);
 `;
 
 const Logo = styled(Link)`
@@ -131,6 +137,12 @@ const Nav = styled.nav`
   font-size: 24px;
   font-weight: 600;
   letter-spacing: -0.6px;
+
+  /* 지금 보고 있는 페이지 메뉴는 초록색 */
+  a[aria-current="page"] {
+    color: var(--color-main);
+    font-weight: 700;
+  }
 `;
 
 const Login = styled(Link)`
