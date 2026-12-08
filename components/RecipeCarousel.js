@@ -4,49 +4,47 @@ import styled from "@emotion/styled";
 import Image from "next/image";
 import { useState } from "react";
 
-// 지금은 피그마 사진 그대로. 백엔드 연결 시 /api/recipes/ 에서 받은 목록으로 바꾼다
+// 지금은 예시 사진. 백엔드 연결 시 /api/recipes/ 에서 받은 목록으로 바꾼다
 const RECIPES = [
   { id: 1, name: "김치볶음밥", image: "/images/food-1.png" },
   { id: 2, name: "크림 파스타", image: "/images/food-2.png" },
   { id: 3, name: "제육볶음", image: "/images/food-3.png" },
   { id: 4, name: "칼국수", image: "/images/food-4.png" },
   { id: 5, name: "닭갈비", image: "/images/food-5.png" },
+  { id: 6, name: "초밥", image: "/images/edge-4.jpg" },
+  { id: 7, name: "돼지고기 스테이크", image: "/images/edge-5.jpg" },
+  { id: 8, name: "스테이크", image: "/images/edge-6.jpg" },
+  { id: 9, name: "바나나 팬케이크", image: "/images/edge-1.jpg" },
+  { id: 10, name: "비빔밥", image: "/images/edge-2.jpg" },
+  { id: 11, name: "샐러드", image: "/images/edge-3.jpg" },
 ];
-
-// 첫·마지막 요리 옆이 비지 않게 채우는 장식 사진 (선택할 수 없다)
-const BEFORE = [1, 2, 3].map((i) => `/images/edge-${i}.jpg`);
-const AFTER = [4, 5, 6].map((i) => `/images/edge-${i}.jpg`);
 
 const CARD_W = 341;
 const GAP = 52;
+const STEP = CARD_W + GAP; // 사진 한 장 넘길 때 움직이는 거리
+const SIDE = 4; // 가운데 사진 양옆으로 몇 장씩 그릴지 (화면 밖 한 장까지)
 
 export default function RecipeCarousel() {
-  const [index, setIndex] = useState(2); // 가운데 사진부터 시작 (피그마와 같게)
+  // 넘긴 횟수. 끝이 없어서 계속 커지거나 작아지고, 몇 번째 사진인지는 개수로 나눈 나머지로 구한다
+  const [pos, setPos] = useState(0);
   const n = RECIPES.length;
-  // 첫 요리와 마지막 요리에서 멈춘다
-  const move = (d) => setIndex((i) => Math.min(Math.max(i + d, 0), n - 1));
-  const filler = (src) => (
-    <li key={src} aria-hidden>
-      <Image src={src} alt="" width={CARD_W} height={600} />
-    </li>
-  );
+  const wrap = (k) => ((k % n) + n) % n; // 마지막 다음은 다시 첫 사진 (0 ~ n-1)
+  const offsets = Array.from({ length: SIDE * 2 + 1 }, (_, i) => i - SIDE);
 
   return (
     <div>
       <Viewport>
-        {/* 지금 사진이 화면 가운데에 오도록 줄 전체를 왼쪽으로 민다 */}
-        <List
-          style={{
-            transform: `translateX(-${(BEFORE.length + index) * (CARD_W + GAP) + CARD_W / 2}px)`,
-          }}
-        >
-          {BEFORE.map(filler)}
-          {RECIPES.map((r, i) => (
-            <li key={r.id} aria-hidden={i !== index}>
-              <Image src={r.image} alt={r.name} width={CARD_W} height={600} priority={i === 2} />
-            </li>
-          ))}
-          {AFTER.map(filler)}
+        {/* 지금 사진이 화면 가운데에 오도록 줄 전체를 민다 */}
+        <List style={{ transform: `translateX(${-pos * STEP - CARD_W / 2}px)` }}>
+          {offsets.map((o) => {
+            const k = pos + o; // 줄에서의 자리. key로 써서 넘길 때 사진이 미끄러지듯 움직인다
+            const r = RECIPES[wrap(k)];
+            return (
+              <li key={k} style={{ left: k * STEP }} aria-hidden={o !== 0}>
+                <Image src={r.image} alt={r.name} width={CARD_W} height={600} priority={k === 0} />
+              </li>
+            );
+          })}
         </List>
         {/* 위아래 흰 타원이 사진 가장자리를 둥글게 깎아 낸다 */}
         <CurveTop src="/images/curve-top.svg" alt="" width={1920} height={70} />
@@ -54,19 +52,13 @@ export default function RecipeCarousel() {
       </Viewport>
 
       <Controls>
-        <Arrow type="button" onClick={() => move(-1)} disabled={index === 0} aria-label="이전 요리">
+        <Arrow type="button" onClick={() => setPos(pos - 1)} aria-label="이전 요리">
           <Image src="/icons/arrow.svg" alt="" width={24} height={28} />
         </Arrow>
         <span aria-live="polite">
-          {index + 1} / {n}
+          {wrap(pos) + 1} / {n}
         </span>
-        <Arrow
-          type="button"
-          onClick={() => move(1)}
-          disabled={index === n - 1}
-          aria-label="다음 요리"
-          $flip
-        >
+        <Arrow type="button" onClick={() => setPos(pos + 1)} aria-label="다음 요리" $flip>
           <Image src="/icons/arrow.svg" alt="" width={24} height={28} />
         </Arrow>
       </Controls>
@@ -86,13 +78,12 @@ const List = styled.ul`
   position: absolute;
   top: 33px;
   left: 50%;
-  display: flex;
-  gap: ${GAP}px;
   list-style: none;
   transition: transform 0.5s;
 
   li {
-    flex-shrink: 0;
+    position: absolute;
+    top: 0;
   }
 
   img {
@@ -120,6 +111,8 @@ const CurveBottom = styled(Image)`
 `;
 
 const Controls = styled.div`
+  position: relative; /* 사진 아래 흰 타원보다 위에 그려서 버튼 윗선이 가려지지 않게 */
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -139,11 +132,6 @@ const Arrow = styled.button`
   border-radius: 50%;
   background: #fff;
   cursor: pointer;
-
-  &:disabled {
-    opacity: 0.3;
-    cursor: default;
-  }
 
   img {
     transform: ${(p) => (p.$flip ? "scaleX(-1)" : "none")};
