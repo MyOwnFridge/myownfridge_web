@@ -16,6 +16,7 @@
 
 - 요청을 푸는 가장 작은 변경만 한다. 부탁하지 않은 기능·파일·리팩터링은 하지 않는다
 - Emotion을 쓰는 파일은 맨 위에 `'use client'`를 넣는다
+- 화면 코드는 `app/page/이름-page.js`에 만든다(예: `app/page/fridge-page.js`). 주소는 `app/fridge/page.js`에 `export { default } from "../page/fridge-page";` 한 줄로 연결한다 (Next.js는 `page.js`라는 파일만 주소로 인식한다)
 - 색·간격은 `app/globals.css`의 CSS 변수(`--color-main` 등)를 쓴다
 - 바꾼 뒤 무엇을 왜 바꿨는지 쉬운 한국어로 설명한다. 어려운 용어는 한 줄로 풀어 준다
 - 끝나면 `npm run lint`를 돌려 통과를 확인한다
