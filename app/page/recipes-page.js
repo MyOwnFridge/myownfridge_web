@@ -4,7 +4,8 @@ import { keyframes } from "@emotion/react";
 import styled from "@emotion/styled";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
 
@@ -23,9 +24,24 @@ const SAMPLE = Array.from({ length: 18 }, (_, i) => ({
 const CATEGORIES = ["전체", "한식", "양식", "일식"];
 const SORTS = ["인기순", "추천순", "최신순", "조회순"];
 
-export default function FindRecipePage() {
+// 헤더 검색(/recipes?q=김치)으로 들어오면 주소의 q를 처음 검색어로 넣는다
+// 새 검색으로 q가 바뀌면 key가 달라져 화면이 처음 상태로 다시 시작한다
+export default function RecipesPage() {
+  return (
+    <Suspense>
+      <RecipesWithQuery />
+    </Suspense>
+  );
+}
+
+function RecipesWithQuery() {
+  const q = useSearchParams().get("q") ?? "";
+  return <RecipesContent key={q} initialQuery={q} />;
+}
+
+function RecipesContent({ initialQuery }) {
   const [category, setCategory] = useState("전체");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [sort, setSort] = useState(SORTS[0]);
   const [sortOpen, setSortOpen] = useState(false);
   const [pinned, setPinned] = useState([]); // 찜한 레시피 id 목록
@@ -228,7 +244,7 @@ const BannerButton = styled(Link)`
   letter-spacing: -0.6px;
 `;
 
-// 피그마: 화면 가운데에서 오른쪽으로 104px 벗어난 곳에 1050x586, 배너 위로 115px 튀어나온다
+// 피그마: 화면 가운데에서 왼쪽으로 104px 벗어난 곳에 1050x586, 배너 위로 115px 튀어나온다
 const BannerImage = styled(Image)`
   position: absolute;
   top: -115px;
