@@ -5,6 +5,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import LoginModal from "@/app/login/LoginModal";
+import SignupModal from "@/app/signup/SignupModal";
 
 const MENU = [
   { label: "레시피 찾기", href: "/recipes" },
@@ -17,6 +19,7 @@ export const HEADER_HEIGHT = 141;
 
 export default function Header() {
   const [hidden, setHidden] = useState(false);
+  const [auth, setAuth] = useState(null); // 열린 창: null(없음) / "login" / "signup"
   const pathname = usePathname();
 
   useEffect(() => {
@@ -58,9 +61,21 @@ export default function Header() {
           ))}
         </Nav>
 
-        <Login href="/login" aria-label="로그인">
+        <Login type="button" aria-label="로그인" onClick={() => setAuth("login")}>
           <Image src="/icons/login.svg" alt="" width={63} height={66} />
         </Login>
+
+        {/* 창은 화면 맨 위 층(top layer)에 떠서 헤더 안에 있어도 화면 가운데에 보인다 */}
+        <LoginModal
+          open={auth === "login"}
+          onClose={() => setAuth(null)}
+          onSignup={() => setAuth("signup")}
+        />
+        <SignupModal
+          open={auth === "signup"}
+          onClose={() => setAuth(null)}
+          onDone={() => setAuth("login")}
+        />
       </Inner>
     </Bar>
   );
@@ -145,7 +160,10 @@ const Nav = styled.nav`
   }
 `;
 
-const Login = styled(Link)`
+const Login = styled.button`
   display: flex;
   margin-left: auto;
+  border: none;
+  background: none;
+  cursor: pointer;
 `;
