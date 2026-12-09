@@ -114,7 +114,7 @@ const HeroButton = styled(Link)`
   justify-content: center;
   width: 239px;
   height: 64px;
-  margin-top: 21px;
+  margin-top: 26px;
   border-radius: 999px;
   background: #fff;
   color: var(--color-main);
