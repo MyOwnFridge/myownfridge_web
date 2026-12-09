@@ -257,7 +257,7 @@ export default function FridgePage() {
               </p>
             </div>
             {/* TODO: 재료 추가 창 연결 */}
-            <AddButton type="button">+ 재료추가</AddButton>
+            <AddButton type="button">재료추가</AddButton>
           </Title>
 
           <SectionHead>
