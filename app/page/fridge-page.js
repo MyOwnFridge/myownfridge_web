@@ -4,6 +4,7 @@ import styled from "@emotion/styled";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import AddIngredientModal from "@/app/add-ingredient/AddIngredientModal";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
 
@@ -212,6 +213,7 @@ export default function FridgePage() {
   const [category, setCategory] = useState("전체");
   const [query, setQuery] = useState("");
   const [openMenu, setOpenMenu] = useState(null); // ⋮ 메뉴가 열린 재료 id
+  const [adding, setAdding] = useState(false); // 재료추가 창이 열려 있는지
 
   // 메뉴가 열려 있을 때 화면 아무 곳이나 누르면 닫는다
   useEffect(() => {
@@ -221,7 +223,9 @@ export default function FridgePage() {
     return () => window.removeEventListener("click", close);
   }, [openMenu]);
 
-  const soon = items.filter((it) => it.dday <= SOON).sort((a, b) => a.dday - b.dday);
+  const soon = items
+    .filter((it) => it.dday != null && it.dday <= SOON)
+    .sort((a, b) => a.dday - b.dday);
   const shown = items
     .filter(
       (it) =>
@@ -229,10 +233,15 @@ export default function FridgePage() {
         (category === "전체" || it.category === category) &&
         it.name.includes(query.trim()),
     )
-    .sort((a, b) => a.dday - b.dday); // 유통기한 가까운 순
+    .sort((a, b) => (a.dday ?? 1e9) - (b.dday ?? 1e9)); // 유통기한 가까운 순, 유통기한 없는 재료는 맨 뒤
 
   // TODO: 백엔드 연결 시 DELETE /api/ingredients/{id}/ 호출
   const remove = (id) => setItems((list) => list.filter((it) => it.id !== id));
+
+  // 재료추가 창에서 받은 재료를 지금 보고 있는 보관 장소(탭)에 넣는다
+  // TODO: 백엔드 연결 시 POST /api/ingredients/ 호출. 분류·양 입력칸은 피그마에 없어서 비워 둔다
+  const add = (item) =>
+    setItems((list) => [...list, { ...item, id: Date.now(), storage, category: "" }]);
 
   return (
     <>
@@ -256,8 +265,9 @@ export default function FridgePage() {
                 보관 중인 재료 {items.length}개 · 유통기한 임박 {soon.length}개
               </p>
             </div>
-            {/* TODO: 재료 추가 창 연결 */}
-            <AddButton type="button">재료추가</AddButton>
+            <AddButton type="button" onClick={() => setAdding(true)}>
+              재료추가
+            </AddButton>
           </Title>
 
           <SectionHead>
@@ -321,11 +331,18 @@ export default function FridgePage() {
           <ScrollGrid $rows={3} $fixed>
             {shown.map((it) => (
               <ItemCard key={it.id}>
-                <Tag>{TAG[it.category]}</Tag>
+                <Tag>{TAG[it.category] ?? "기타"}</Tag>
                 <div>
                   <strong>{it.name}</strong>
                   <span>
-                    {it.amount} · <Warn $on={it.dday <= URGENT}>D-{it.dday}</Warn>
+                    {it.amount}
+                    {/* 유통기한을 입력한 재료만 D-day 표시 */}
+                    {it.dday != null && (
+                      <>
+                        {" · "}
+                        <Warn $on={it.dday <= URGENT}>D-{it.dday}</Warn>
+                      </>
+                    )}
                   </span>
                 </div>
                 <MoreButton
@@ -353,6 +370,7 @@ export default function FridgePage() {
         </Inner>
       </main>
       <Footer />
+      <AddIngredientModal open={adding} onClose={() => setAdding(false)} onAdd={add} />
     </>
   );
 }
