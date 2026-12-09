@@ -92,12 +92,12 @@ const TopInner = styled.div`
   justify-content: space-between;
   max-width: 1920px;
   margin: 0 auto;
-  padding: 0 73px;
+  padding: 0 var(--page-right) 0 var(--page-left); /* 헤더 로고 시작점 ~ 프로필 아이콘 끝점 */
 `;
 
 const Hero = styled.div`
   height: 400px;
-  padding: 75px 0 0 22px;
+  padding-top: 75px;
 
   h1 {
     color: #fff;
@@ -114,7 +114,7 @@ const HeroButton = styled(Link)`
   justify-content: center;
   width: 239px;
   height: 64px;
-  margin: 21px 0 0 -7px;
+  margin-top: 21px;
   border-radius: 999px;
   background: #fff;
   color: var(--color-main);
@@ -196,7 +196,7 @@ const RecipesHead = styled.div`
   justify-content: space-between;
   max-width: 1920px;
   margin: 41px auto 0;
-  padding: 0 73px;
+  padding: 0 var(--page-right) 0 var(--page-left); /* 헤더 로고 시작점 ~ 프로필 아이콘 끝점 */
 
   h2 {
     font-size: 40px;
@@ -220,5 +220,7 @@ const RecipesHead = styled.div`
 `;
 
 const CarouselWrap = styled.div`
-  margin-top: 100px;
+  max-width: 1920px;
+  margin: 100px auto 0;
+  padding: 0 var(--page-right) 0 var(--page-left); /* 사진 줄도 로고 시작점 ~ 프로필 아이콘 끝점 안에서만 보인다 */
 `;

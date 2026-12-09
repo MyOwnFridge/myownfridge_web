@@ -95,7 +95,7 @@ export default function Survey() {
 
 const Wrap = styled.section`
   width: 1032px;
-  padding: 19px 20px 0;
+  padding-top: 19px; /* 양옆 여백 없이 헤더 로고 시작점에 맞춘다 */
 `;
 
 const Top = styled.div`
