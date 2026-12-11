@@ -1,15 +1,38 @@
 "use client";
 
 import styled from "@emotion/styled";
+import { useState } from "react";
 import AuthDialog, { PasswordInput, Submit } from "@/components/AuthDialog";
+import { api, saveLogin } from "@/lib/api";
 
 // 로그인 창. 헤더의 프로필 아이콘을 누르면 열린다
 // (이 폴더에는 page.js가 없어서 /login 주소는 생기지 않는다)
 export default function LoginModal({ open, onClose, onSignup }) {
-  const submit = (e) => {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false); // 서버 답을 기다리는 중이면 버튼을 잠근다
+
+  const submit = async (e) => {
     e.preventDefault();
-    // TODO: 백엔드 연결 시 로그인 API 호출 (아이디·비밀번호·로그인 상태 유지 보내기)
-    onClose();
+    const form = e.currentTarget;
+    const { id, password, keep } = form.elements;
+    setBusy(true);
+    try {
+      // POST /api/token/ → 출입증(토큰)을 받아 저장
+      const tokens = await api("/api/token/", {
+        method: "POST",
+        body: { username: id.value.trim(), password: password.value },
+        auth: false,
+      });
+      saveLogin(tokens, keep.checked);
+      setError("");
+      form.reset();
+      onClose();
+    } catch (err) {
+      // 서버의 401 안내는 영어라서 우리말로 바꿔 보여 준다
+      setError(err.status === 401 ? "아이디 또는 비밀번호가 맞지 않아요." : err.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -33,7 +56,10 @@ export default function LoginModal({ open, onClose, onSignup }) {
           <TextButton type="button">비밀번호를 잊으셨나요?</TextButton>
         </Row>
 
-        <Submit type="submit">로그인</Submit>
+        <Submit type="submit" disabled={busy}>
+          로그인
+        </Submit>
+        <ErrorText role="alert">{error}</ErrorText>
       </Form>
 
       <SignUp type="button" onClick={onSignup}>
@@ -86,6 +112,15 @@ const Keep = styled.label`
     height: 20px;
     accent-color: var(--color-main);
   }
+`;
+
+// 로그인·회원가입 실패 안내 (회원가입 창도 같이 쓴다)
+export const ErrorText = styled.p`
+  min-height: 1.4em;
+  margin-top: 8px;
+  color: var(--color-warning);
+  font-size: 18px;
+  text-align: center;
 `;
 
 const TextButton = styled.button`

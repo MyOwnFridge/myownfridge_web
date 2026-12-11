@@ -61,6 +61,7 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
     // 유통기한은 선택: 비우면 D-day 없이 추가한다 (임박 목록에도 안 들어감)
     let dday = null;
     let untilText = null;
+    let expiresAt = null; // 서버에 보낼 "2026-12-30" 모양
     if (until.value) {
       const date = parseDate(until.value);
       if (!date) return fail(until, "있는 날짜를 6자리로 입력해 주세요. 예) 261230");
@@ -69,9 +70,18 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
       dday = Math.round((date - today) / 86400000);
       if (dday < 0) return fail(until, "오늘 이후 날짜를 입력해 주세요.");
       untilText = `${date.getMonth() + 1}월 ${date.getDate()}일`;
+      expiresAt = `20${until.value.slice(0, 2)}-${until.value.slice(2, 4)}-${until.value.slice(4, 6)}`;
     }
 
-    onAdd({ name: name.value.trim(), dday, until: untilText, amount: `${count}${unit}` });
+    onAdd({
+      name: name.value.trim(),
+      dday,
+      until: untilText,
+      amount: `${count}${unit}`,
+      quantity: count,
+      unit,
+      expiresAt,
+    });
     form.reset();
     close();
   };

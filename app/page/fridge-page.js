@@ -7,8 +7,9 @@ import { useEffect, useState } from "react";
 import AddIngredientModal from "@/app/add-ingredient/AddIngredientModal";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
+import { api, isLoggedIn } from "@/lib/api";
 
-// 지금은 예시 데이터. 백엔드 연결 시 /api/ingredients/ 에서 받은 목록으로 바꾼다
+// 로그인 전에 보여 주는 예시 데이터. 로그인하면 서버(/api/ingredients/)에서 받은 내 재료로 바뀐다
 // dday: 유통기한까지 남은 날 (1이면 D-1)
 const SAMPLE = [
   {
@@ -349,8 +350,22 @@ const ROW_GAP = 15; // 카드 줄 사이 간격
 // 카드 n줄 높이 (위아래 여백 4px씩 포함)
 const rowsHeight = (rows) => rows * CARD_H + (rows - 1) * ROW_GAP + 8;
 
-// 남은 날 → 화면 글자. 오늘이 기한이면 "D-day"
-const dLabel = (dday) => (dday === 0 ? "D-day" : `D-${dday}`);
+// 남은 날 → 화면 글자. 오늘이 기한이면 "D-day", 이미 지났으면 "D+2"
+const dLabel = (dday) => (dday === 0 ? "D-day" : dday < 0 ? `D+${-dday}` : `D-${dday}`);
+
+// 서버가 주는 재료 {quantity: 2, unit: "개", expires_at: "2026-12-30", ...} → 화면에 쓰는 모양
+function fromServer(it) {
+  let dday = null;
+  let until = null;
+  if (it.expires_at) {
+    const [y, m, d] = it.expires_at.split("-").map(Number);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    dday = Math.round((new Date(y, m - 1, d) - today) / 86400000);
+    until = `${m}월 ${d}일`;
+  }
+  return { ...it, amount: `${it.quantity}${it.unit}`, dday, until };
+}
 
 const SOON = 7; // D-7 이내면 "유통기한 임박" 목록에 넣고 개수에도 센다
 const URGENT = 3; // D-3 이내는 빨간색(--color-warning)으로 표시 (이슈 #7)
@@ -362,6 +377,19 @@ export default function FridgePage() {
   const [query, setQuery] = useState("");
   const [openMenu, setOpenMenu] = useState(null); // ⋮ 메뉴가 열린 재료 id
   const [adding, setAdding] = useState(false); // 재료추가 창이 열려 있는지
+
+  // 로그인했으면 서버에서 내 재료를, 아니면 예시 데이터를 보여 준다 (로그인·로그아웃하면 다시 읽음)
+  useEffect(() => {
+    const load = () => {
+      if (!isLoggedIn()) return setItems(SAMPLE);
+      api("/api/ingredients/")
+        .then((list) => setItems(list.map(fromServer)))
+        .catch((err) => alert(err.message));
+    };
+    load();
+    window.addEventListener("auth", load);
+    return () => window.removeEventListener("auth", load);
+  }, []);
 
   // 메뉴가 열려 있을 때 화면 아무 곳이나 누르면 닫는다
   useEffect(() => {
@@ -383,17 +411,42 @@ export default function FridgePage() {
     )
     .sort((a, b) => (a.dday ?? 1e9) - (b.dday ?? 1e9)); // 유통기한 가까운 순, 유통기한 없는 재료는 맨 뒤
 
-  // TODO: 백엔드 연결 시 DELETE /api/ingredients/{id}/ 호출
-  const remove = (id) => setItems((list) => list.filter((it) => it.id !== id));
+  // 로그인했으면 DELETE /api/ingredients/{id}/ 로 서버에서도 지운다
+  const remove = async (id) => {
+    try {
+      if (isLoggedIn()) await api(`/api/ingredients/${id}/`, { method: "DELETE" });
+      setItems((list) => list.filter((it) => it.id !== id));
+    } catch (err) {
+      alert(err.message);
+    }
+  };
 
   // 재료추가 창에서 받은 재료를 지금 보고 있는 보관 장소(탭)에 넣는다
   // 분류는 재료 이름을 보고 정한다 (모르는 재료는 기타 → "전체"에서만 보임)
-  // TODO: 백엔드 연결 시 POST /api/ingredients/ 호출
-  const add = (item) =>
-    setItems((list) => [
-      ...list,
-      { ...item, id: Date.now(), storage, category: guessCategory(item.name) },
-    ]);
+  // 로그인했으면 POST /api/ingredients/ 로 서버에 저장하고, 서버가 돌려준 재료(진짜 id 포함)를 넣는다
+  const add = async (item) => {
+    const category = guessCategory(item.name);
+    if (!isLoggedIn()) {
+      setItems((list) => [...list, { ...item, id: Date.now(), storage, category }]);
+      return;
+    }
+    try {
+      const saved = await api("/api/ingredients/", {
+        method: "POST",
+        body: {
+          name: item.name,
+          quantity: item.quantity,
+          unit: item.unit,
+          expires_at: item.expiresAt,
+          storage,
+          category: category || "기타", // 서버는 빈 분류를 안 받아서 모르는 재료는 "기타"
+        },
+      });
+      setItems((list) => [...list, fromServer(saved)]);
+    } catch (err) {
+      alert(err.message);
+    }
+  };
 
   return (
     <>

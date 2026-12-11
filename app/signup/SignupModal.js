@@ -1,21 +1,43 @@
 "use client";
 
 import styled from "@emotion/styled";
+import { useState } from "react";
+import { ErrorText } from "@/app/login/LoginModal";
 import AuthDialog, { PasswordInput, Submit } from "@/components/AuthDialog";
+import { api } from "@/lib/api";
 
 // 회원가입 창. 로그인 창의 "아직 계정이 없으신가요?"를 누르면 열린다
 // (이 폴더에는 page.js가 없어서 /signup 주소는 생기지 않는다)
 export default function SignupModal({ open, onClose, onDone }) {
-  const submit = (e) => {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
     e.preventDefault();
-    const { password, password2 } = e.currentTarget.elements;
+    const form = e.currentTarget;
+    const { id, password, password2, nickname } = form.elements;
     if (password.value !== password2.value) {
       password2.setCustomValidity("비밀번호가 서로 달라요.");
       password2.reportValidity();
       return;
     }
-    // TODO: 백엔드 연결 시 회원가입 API 호출 (아이디·비밀번호·닉네임 보내기)
-    onDone(); // 가입이 끝나면 로그인 창으로
+    const user = { username: id.value.trim(), password: password.value };
+    setBusy(true);
+    try {
+      // 1) POST /api/signup/ 가입 (아이디가 이미 있거나 비밀번호가 너무 쉬우면 서버가 안내를 보낸다)
+      await api("/api/signup/", { method: "POST", body: user, auth: false });
+      // 2) 가입 API는 닉네임을 안 받아서, 잠깐 토큰을 받아 PATCH /api/me/로 닉네임을 저장한다
+      //    (토큰은 저장하지 않는다 → 로그인은 로그인 창에서 직접)
+      const { access } = await api("/api/token/", { method: "POST", body: user, auth: false });
+      await api("/api/me/", { method: "PATCH", body: { nickname: nickname.value.trim() }, access });
+      setError("");
+      form.reset();
+      onDone(); // 가입이 끝나면 로그인 창으로
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -26,7 +48,7 @@ export default function SignupModal({ open, onClose, onDone }) {
         <label htmlFor="signup-id">아이디</label>
         <IdField>
           <input id="signup-id" name="id" autoComplete="username" required />
-          {/* TODO: 백엔드 연결 시 아이디 중복확인 API 호출 */}
+          {/* TODO: 백엔드에 중복확인 API가 아직 없음. 지금은 가입을 누르면 중복일 때 안내가 뜬다 */}
           <CheckButton type="button">중복확인</CheckButton>
         </IdField>
 
@@ -39,7 +61,10 @@ export default function SignupModal({ open, onClose, onDone }) {
         <label htmlFor="signup-nick">닉네임</label>
         <input id="signup-nick" name="nickname" required />
 
-        <SignupSubmit type="submit">회원가입</SignupSubmit>
+        <SignupSubmit type="submit" disabled={busy}>
+          회원가입
+        </SignupSubmit>
+        <ErrorText role="alert">{error}</ErrorText>
       </Form>
     </AuthDialog>
   );
