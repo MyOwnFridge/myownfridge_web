@@ -2,7 +2,7 @@
 
 import styled from "@emotion/styled";
 import { useState } from "react";
-import AuthDialog, { PasswordInput, Submit } from "@/components/AuthDialog";
+import AuthDialog, { PasswordInput, Submit, removeHangul } from "@/components/AuthDialog";
 import { api, saveLogin } from "@/lib/api";
 
 // 로그인 창. 헤더의 프로필 아이콘을 누르면 열린다
@@ -46,7 +46,7 @@ export default function LoginModal({ open, onClose, onSignup }) {
 
       <Form onSubmit={submit}>
         <label htmlFor="login-id">아이디</label>
-        <input id="login-id" name="id" autoComplete="username" required />
+        <input id="login-id" name="id" autoComplete="username" required onInput={removeHangul} />
 
         <label htmlFor="login-pw">비밀번호</label>
         <PasswordInput id="login-pw" name="password" autoComplete="current-password" />

@@ -29,6 +29,13 @@ export default function AuthDialog({ open, onClose, labelledBy, children }) {
   );
 }
 
+// 아이디·비밀번호 칸에서 한글을 지운다 (onInput에 걸어 쓴다. 붙여넣기도 걸러진다)
+export function removeHangul(e) {
+  const v = e.currentTarget.value;
+  const clean = v.replace(/[ㄱ-ㅎㅏ-ㅣ가-힣]/g, "");
+  if (clean !== v) e.currentTarget.value = clean;
+}
+
 // 비밀번호 칸 + 눈 아이콘. 칸마다 따로 보였다 숨겼다 한다
 export function PasswordInput(props) {
   const [show, setShow] = useState(false);
@@ -40,10 +47,7 @@ export function PasswordInput(props) {
         required
         onInput={(e) => {
           e.currentTarget.setCustomValidity(""); // 다시 입력하면 "서로 달라요" 안내 지움
-          // 한글은 입력되지 않게 지운다 (붙여넣기 포함)
-          const v = e.currentTarget.value;
-          const clean = v.replace(/[ㄱ-ㅎㅏ-ㅣ가-힣]/g, "");
-          if (clean !== v) e.currentTarget.value = clean;
+          removeHangul(e);
         }}
       />
       <EyeButton

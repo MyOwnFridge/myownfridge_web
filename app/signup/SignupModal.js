@@ -3,7 +3,7 @@
 import styled from "@emotion/styled";
 import { useState } from "react";
 import { ErrorText } from "@/app/login/LoginModal";
-import AuthDialog, { PasswordInput, Submit } from "@/components/AuthDialog";
+import AuthDialog, { PasswordInput, Submit, removeHangul } from "@/components/AuthDialog";
 import { api } from "@/lib/api";
 
 // 회원가입 창. 로그인 창의 "아직 계정이 없으신가요?"를 누르면 열린다
@@ -81,7 +81,10 @@ export default function SignupModal({ open, onClose, onDone }) {
             name="id"
             autoComplete="username"
             required
-            onInput={() => setIdNote(null)} // 아이디를 고치면 지난 결과를 지운다
+            onInput={(e) => {
+              removeHangul(e);
+              setIdNote(null); // 아이디를 고치면 지난 결과를 지운다
+            }}
           />
           <CheckButton type="button" onClick={checkId}>
             중복확인
