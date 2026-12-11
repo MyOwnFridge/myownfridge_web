@@ -26,18 +26,24 @@ export default function SignupModal({ open, onClose, onDone }) {
     try {
       // 1) POST /api/signup/ 가입 (아이디가 이미 있거나 비밀번호가 너무 쉬우면 서버가 안내를 보낸다)
       await api("/api/signup/", { method: "POST", body: user, auth: false });
-      // 2) 가입 API는 닉네임을 안 받아서, 잠깐 토큰을 받아 PATCH /api/me/로 닉네임을 저장한다
-      //    (토큰은 저장하지 않는다 → 로그인은 로그인 창에서 직접)
-      const { access } = await api("/api/token/", { method: "POST", body: user, auth: false });
-      await api("/api/me/", { method: "PATCH", body: { nickname: nickname.value.trim() }, access });
-      setError("");
-      form.reset();
-      onDone(); // 가입이 끝나면 로그인 창으로
     } catch (err) {
       setError(err.message);
-    } finally {
       setBusy(false);
+      return;
     }
+    // 2) 가입 API는 닉네임을 안 받아서, 잠깐 토큰을 받아 PATCH /api/me/로 닉네임을 저장한다
+    //    (토큰은 저장하지 않는다 → 로그인은 로그인 창에서 직접)
+    //    계정은 이미 만들어졌으니, 여기서 실패해도 가입 창에 머물지 않고 로그인 창으로 보낸다
+    try {
+      const { access } = await api("/api/token/", { method: "POST", body: user, auth: false });
+      await api("/api/me/", { method: "PATCH", body: { nickname: nickname.value.trim() }, access });
+    } catch {
+      alert("가입은 됐지만 닉네임을 저장하지 못했어요. 로그인 후 마이페이지에서 다시 정해 주세요.");
+    }
+    setBusy(false);
+    setError("");
+    form.reset();
+    onDone(); // 가입이 끝나면 로그인 창으로
   };
 
   return (
@@ -59,7 +65,7 @@ export default function SignupModal({ open, onClose, onDone }) {
         <PasswordInput id="signup-pw2" name="password2" autoComplete="new-password" />
 
         <label htmlFor="signup-nick">닉네임</label>
-        <input id="signup-nick" name="nickname" required />
+        <input id="signup-nick" name="nickname" maxLength={20} required />
 
         <SignupSubmit type="submit" disabled={busy}>
           회원가입

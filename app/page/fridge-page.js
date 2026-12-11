@@ -379,12 +379,16 @@ export default function FridgePage() {
   const [adding, setAdding] = useState(false); // 재료추가 창이 열려 있는지
 
   // 로그인했으면 서버에서 내 재료를, 아니면 예시 데이터를 보여 준다 (로그인·로그아웃하면 다시 읽음)
+  // 로그인 상태에서는 예시를 절대 보이지 않는다 (예시 번호로 진짜 재료가 지워질 수 있어서)
   useEffect(() => {
+    let latest = 0; // 가장 마지막 요청 번호. 늦게 도착한 옛 응답(예: 로그아웃 전 계정 것)은 버린다
     const load = () => {
+      const mine = ++latest;
       if (!isLoggedIn()) return setItems(SAMPLE);
+      setItems([]);
       api("/api/ingredients/")
-        .then((list) => setItems(list.map(fromServer)))
-        .catch((err) => alert(err.message));
+        .then((list) => mine === latest && setItems(list.map(fromServer)))
+        .catch((err) => mine === latest && alert(err.message));
     };
     load();
     window.addEventListener("auth", load);
@@ -424,11 +428,12 @@ export default function FridgePage() {
   // 재료추가 창에서 받은 재료를 지금 보고 있는 보관 장소(탭)에 넣는다
   // 분류는 재료 이름을 보고 정한다 (모르는 재료는 기타 → "전체"에서만 보임)
   // 로그인했으면 POST /api/ingredients/ 로 서버에 저장하고, 서버가 돌려준 재료(진짜 id 포함)를 넣는다
+  // 성공하면 true, 실패하면 false를 돌려준다 (재료추가 창이 실패 시 닫히지 않게)
   const add = async (item) => {
     const category = guessCategory(item.name);
     if (!isLoggedIn()) {
       setItems((list) => [...list, { ...item, id: Date.now(), storage, category }]);
-      return;
+      return true;
     }
     try {
       const saved = await api("/api/ingredients/", {
@@ -443,8 +448,10 @@ export default function FridgePage() {
         },
       });
       setItems((list) => [...list, fromServer(saved)]);
+      return true;
     } catch (err) {
       alert(err.message);
+      return false;
     }
   };
 

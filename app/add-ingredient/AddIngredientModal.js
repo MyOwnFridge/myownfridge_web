@@ -42,7 +42,7 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
     input.reportValidity();
   };
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
     const { name, until, amount } = form.elements;
@@ -73,7 +73,8 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
       expiresAt = `20${until.value.slice(0, 2)}-${until.value.slice(2, 4)}-${until.value.slice(4, 6)}`;
     }
 
-    onAdd({
+    // 저장에 실패하면(false) 입력한 내용을 그대로 두고 창도 닫지 않는다
+    const ok = await onAdd({
       name: name.value.trim(),
       dday,
       until: untilText,
@@ -82,6 +83,7 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
       unit,
       expiresAt,
     });
+    if (!ok) return;
     form.reset();
     close();
   };
