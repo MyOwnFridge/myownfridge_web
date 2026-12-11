@@ -172,6 +172,8 @@ function RecipesContent({ initialQuery }) {
               <Grid>
                 {shown.map((r) => (
                   <Card key={r.id}>
+                    {/* 카드 어디를 눌러도 상세 화면으로 간다. 핀 버튼은 이 링크 위에 놓인다 */}
+                    <CardLink href={`/recipes/${r.id}`} aria-label={`${r.name} 자세히 보기`} />
                     <Photo src={r.image} alt={r.name} width={164} height={164} />
                     <Info>
                       <strong>{r.name}</strong>
@@ -439,6 +441,11 @@ const Card = styled.li`
   filter: drop-shadow(2px 4px 2px rgba(0, 0, 0, 0.05));
 `;
 
+const CardLink = styled(Link)`
+  position: absolute;
+  inset: 0;
+`;
+
 const Photo = styled(Image)`
   flex-shrink: 0;
   width: 164px;
@@ -480,6 +487,7 @@ const Info = styled.div`
 
 const Pin = styled.button`
   position: absolute;
+  z-index: 1;
   top: 10px;
   right: 11px;
   display: flex;
