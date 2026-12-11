@@ -9,6 +9,10 @@ import { api, saveLogin } from "@/lib/api";
 // (이 폴더에는 page.js가 없어서 /login 주소는 생기지 않는다)
 export default function LoginModal({ open, onClose, onSignup }) {
   const [error, setError] = useState("");
+  const close = () => {
+    setError(""); // 창을 닫았다 다시 열면 지난 실패 안내가 남지 않게
+    onClose();
+  };
   const [busy, setBusy] = useState(false); // 서버 답을 기다리는 중이면 버튼을 잠근다
 
   const submit = async (e) => {
@@ -36,7 +40,7 @@ export default function LoginModal({ open, onClose, onSignup }) {
   };
 
   return (
-    <AuthDialog open={open} onClose={onClose} labelledBy="login-title">
+    <AuthDialog open={open} onClose={close} labelledBy="login-title">
       <h2 id="login-title">환영합니다</h2>
       <Sub>로그인하고 다양한 레시피를 만나보세요!</Sub>
 
@@ -62,7 +66,13 @@ export default function LoginModal({ open, onClose, onSignup }) {
         <ErrorText role="alert">{error}</ErrorText>
       </Form>
 
-      <SignUp type="button" onClick={onSignup}>
+      <SignUp
+        type="button"
+        onClick={() => {
+          setError(""); // 회원가입 창으로 갔다 돌아와도 지난 안내가 남지 않게
+          onSignup();
+        }}
+      >
         아직 계정이 없으신가요?
       </SignUp>
     </AuthDialog>

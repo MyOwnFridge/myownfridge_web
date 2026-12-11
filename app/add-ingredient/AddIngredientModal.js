@@ -23,6 +23,7 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
   const ref = useRef(null);
   const [error, setError] = useState(""); // 수량 칸 아래 빨간 안내
   const [unit, setUnit] = useState(""); // 고른 단위 (안 골랐으면 빈 글자)
+  const [busy, setBusy] = useState(false); // 저장을 기다리는 중이면 "완료"를 잠가 두 번 저장되지 않게
 
   useEffect(() => {
     const dialog = ref.current;
@@ -44,6 +45,7 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (busy) return; // Enter를 빠르게 두 번 눌러도 한 번만 저장
     const form = e.currentTarget;
     const { name, until, amount } = form.elements;
 
@@ -74,6 +76,7 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
     }
 
     // 저장에 실패하면(false) 입력한 내용을 그대로 두고 창도 닫지 않는다
+    setBusy(true);
     const ok = await onAdd({
       name: name.value.trim(),
       dday,
@@ -83,6 +86,7 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
       unit,
       expiresAt,
     });
+    setBusy(false);
     if (!ok) return;
     form.reset();
     close();
@@ -170,7 +174,9 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
           </Error>
         </Group>
 
-        <Done type="submit">완료</Done>
+        <Done type="submit" disabled={busy}>
+          {busy ? "저장 중…" : "완료"}
+        </Done>
       </form>
     </Dialog>
   );

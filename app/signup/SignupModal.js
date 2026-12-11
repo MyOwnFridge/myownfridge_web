@@ -10,6 +10,10 @@ import { api } from "@/lib/api";
 // (이 폴더에는 page.js가 없어서 /signup 주소는 생기지 않는다)
 export default function SignupModal({ open, onClose, onDone }) {
   const [error, setError] = useState("");
+  const close = () => {
+    setError(""); // 창을 닫았다 다시 열면 지난 실패 안내가 남지 않게
+    onClose();
+  };
   const [busy, setBusy] = useState(false);
 
   const submit = async (e) => {
@@ -38,7 +42,7 @@ export default function SignupModal({ open, onClose, onDone }) {
       const { access } = await api("/api/token/", { method: "POST", body: user, auth: false });
       await api("/api/me/", { method: "PATCH", body: { nickname: nickname.value.trim() }, access });
     } catch {
-      alert("가입은 됐지만 닉네임을 저장하지 못했어요. 로그인 후 마이페이지에서 다시 정해 주세요.");
+      alert("가입은 됐지만 닉네임을 저장하지 못했어요. 닉네임은 아이디로 표시돼요.");
     }
     setBusy(false);
     setError("");
@@ -47,7 +51,7 @@ export default function SignupModal({ open, onClose, onDone }) {
   };
 
   return (
-    <AuthDialog open={open} onClose={onClose} labelledBy="signup-title">
+    <AuthDialog open={open} onClose={close} labelledBy="signup-title">
       <h2 id="signup-title">회원가입</h2>
 
       <Form onSubmit={submit}>
