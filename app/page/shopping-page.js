@@ -90,7 +90,7 @@ export default function ShoppingPage() {
               </button>
             </Title>
             <Count>
-              살 재료 {INGREDIENTS.length}개중 {picked.length}개 담았어요
+              살 재료 {INGREDIENTS.length}개 중 {picked.length}개 담았어요
             </Count>
             <Search>
               <Image src="/icons/search-outline.svg" alt="" width={27} height={27} />
@@ -102,7 +102,7 @@ export default function ShoppingPage() {
               />
             </Search>
             <Lacking>
-              <span>내 레시피중 부족한 재료</span>
+              <span>내 레시피 중 부족한 재료</span>
               {LACKING.map((name) => (
                 <button
                   key={name}
