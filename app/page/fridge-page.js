@@ -4,6 +4,7 @@ import styled from "@emotion/styled";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import AddIngredientModal from "@/app/add-ingredient/AddIngredientModal";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
 
@@ -197,11 +198,159 @@ const CATEGORIES = ["전체", "채소", "육류·해산물", "유제품·계란"
 // 카드 왼쪽 초록 네모에 들어갈 짧은 이름
 const TAG = { 채소: "채소", "육류·해산물": "육류", "유제품·계란": "유제품", "양념·소스": "양념" };
 
+// 재료 이름에 들어 있는 낱말로 분류를 정한다. 위에서부터 먼저 맞는 것 ("고추장"은 채소가 아니라 양념)
+// 한 글자 낱말(무·굴·김 등)은 이름이 그 글자와 똑같을 때만 맞춘다 ("무화과"가 채소가 되지 않게)
+// shortcut: 자주 쓰는 재료만 적어 둠, 없는 재료는 기타. 백엔드 재료 목록이 생기면 거기 분류를 쓰기
+const SEAFOOD = [
+  "새우",
+  "오징어",
+  "문어",
+  "낙지",
+  "주꾸미",
+  "조개",
+  "바지락",
+  "홍합",
+  "굴",
+  "게",
+  "꽃게",
+  "전복",
+  "연어",
+  "참치",
+  "고등어",
+  "갈치",
+  "삼치",
+  "명태",
+  "동태",
+  "대구",
+  "멸치",
+  "어묵",
+  "생선",
+  "미역",
+  "다시마",
+  "김",
+];
+const WORDS = [
+  [
+    "양념·소스",
+    [
+      "간장",
+      "고추장",
+      "된장",
+      "쌈장",
+      "마요네즈",
+      "케첩",
+      "소금",
+      "설탕",
+      "식초",
+      "참기름",
+      "들기름",
+      "식용유",
+      "올리브유",
+      "소스",
+      "맛술",
+      "물엿",
+      "올리고당",
+      "고춧가루",
+      "후추",
+      "드레싱",
+      "머스타드",
+      "액젓",
+      "카레",
+    ],
+  ],
+  [
+    "유제품·계란",
+    [
+      "우유",
+      "치즈",
+      "버터",
+      "요거트",
+      "요구르트",
+      "생크림",
+      "크림",
+      "계란",
+      "달걀",
+      "메추리알",
+      "두부",
+    ],
+  ],
+  [
+    "육류·해산물",
+    [
+      "고기",
+      "돼지",
+      "소고기",
+      "닭",
+      "닭고기",
+      "닭가슴살",
+      "닭다리",
+      "닭봉",
+      "닭날개",
+      "통닭",
+      "삼겹살",
+      "목살",
+      "갈비",
+      "차돌",
+      "오리",
+      "베이컨",
+      "햄",
+      "소시지",
+      "스팸",
+      "만두",
+      ...SEAFOOD,
+    ],
+  ],
+  [
+    "채소",
+    [
+      "상추",
+      "양파",
+      "대파",
+      "쪽파",
+      "마늘",
+      "당근",
+      "오이",
+      "호박",
+      "감자",
+      "고구마",
+      "배추",
+      "무",
+      "버섯",
+      "시금치",
+      "콩나물",
+      "숙주",
+      "깻잎",
+      "고추",
+      "피망",
+      "파프리카",
+      "브로콜리",
+      "토마토",
+      "가지",
+      "부추",
+      "생강",
+      "미나리",
+      "양상추",
+      "셀러리",
+      "옥수수",
+      "연근",
+      "우엉",
+    ],
+  ],
+];
+const has = (name, words) => words.some((w) => (w.length === 1 ? name === w : name.includes(w)));
+const guessCategory = (name) => WORDS.find(([, words]) => has(name, words))?.[0] ?? "";
+// 카드 네모 글자: 육류·해산물 중 해산물이면 "해산물"
+const tagOf = (it) =>
+  it.category === "육류·해산물" && has(it.name, SEAFOOD) ? "해산물" : (TAG[it.category] ?? "기타");
+
 const CARD_H = 120; // 카드 높이
 const ROW_GAP = 15; // 카드 줄 사이 간격
 
 // 카드 n줄 높이 (위아래 여백 4px씩 포함)
 const rowsHeight = (rows) => rows * CARD_H + (rows - 1) * ROW_GAP + 8;
+
+// 남은 날 → 화면 글자. 오늘이 기한이면 "D-day"
+const dLabel = (dday) => (dday === 0 ? "D-day" : `D-${dday}`);
 
 const SOON = 7; // D-7 이내면 "유통기한 임박" 목록에 넣고 개수에도 센다
 const URGENT = 3; // D-3 이내는 빨간색(--color-warning)으로 표시 (이슈 #7)
@@ -212,6 +361,7 @@ export default function FridgePage() {
   const [category, setCategory] = useState("전체");
   const [query, setQuery] = useState("");
   const [openMenu, setOpenMenu] = useState(null); // ⋮ 메뉴가 열린 재료 id
+  const [adding, setAdding] = useState(false); // 재료추가 창이 열려 있는지
 
   // 메뉴가 열려 있을 때 화면 아무 곳이나 누르면 닫는다
   useEffect(() => {
@@ -221,7 +371,9 @@ export default function FridgePage() {
     return () => window.removeEventListener("click", close);
   }, [openMenu]);
 
-  const soon = items.filter((it) => it.dday <= SOON).sort((a, b) => a.dday - b.dday);
+  const soon = items
+    .filter((it) => it.dday != null && it.dday <= SOON)
+    .sort((a, b) => a.dday - b.dday);
   const shown = items
     .filter(
       (it) =>
@@ -229,10 +381,19 @@ export default function FridgePage() {
         (category === "전체" || it.category === category) &&
         it.name.includes(query.trim()),
     )
-    .sort((a, b) => a.dday - b.dday); // 유통기한 가까운 순
+    .sort((a, b) => (a.dday ?? 1e9) - (b.dday ?? 1e9)); // 유통기한 가까운 순, 유통기한 없는 재료는 맨 뒤
 
   // TODO: 백엔드 연결 시 DELETE /api/ingredients/{id}/ 호출
   const remove = (id) => setItems((list) => list.filter((it) => it.id !== id));
+
+  // 재료추가 창에서 받은 재료를 지금 보고 있는 보관 장소(탭)에 넣는다
+  // 분류는 재료 이름을 보고 정한다 (모르는 재료는 기타 → "전체"에서만 보임)
+  // TODO: 백엔드 연결 시 POST /api/ingredients/ 호출
+  const add = (item) =>
+    setItems((list) => [
+      ...list,
+      { ...item, id: Date.now(), storage, category: guessCategory(item.name) },
+    ]);
 
   return (
     <>
@@ -256,8 +417,9 @@ export default function FridgePage() {
                 보관 중인 재료 {items.length}개 · 유통기한 임박 {soon.length}개
               </p>
             </div>
-            {/* TODO: 재료 추가 창 연결 */}
-            <AddButton type="button">재료추가</AddButton>
+            <AddButton type="button" onClick={() => setAdding(true)}>
+              재료추가
+            </AddButton>
           </Title>
 
           <SectionHead>
@@ -268,7 +430,7 @@ export default function FridgePage() {
             {soon.map((it) => (
               <SoonCard key={it.id}>
                 <strong>
-                  {it.name} <DDay $urgent={it.dday <= URGENT}>D-{it.dday}</DDay>
+                  {it.name} <DDay $urgent={it.dday <= URGENT}>{dLabel(it.dday)}</DDay>
                 </strong>
                 <span>
                   {it.amount} · {it.until}까지
@@ -321,11 +483,18 @@ export default function FridgePage() {
           <ScrollGrid $rows={3} $fixed>
             {shown.map((it) => (
               <ItemCard key={it.id}>
-                <Tag>{TAG[it.category]}</Tag>
+                <Tag>{tagOf(it)}</Tag>
                 <div>
                   <strong>{it.name}</strong>
                   <span>
-                    {it.amount} · <Warn $on={it.dday <= URGENT}>D-{it.dday}</Warn>
+                    {it.amount}
+                    {/* 유통기한을 입력한 재료만 D-day 표시 */}
+                    {it.dday != null && (
+                      <>
+                        {" · "}
+                        <Warn $on={it.dday <= URGENT}>{dLabel(it.dday)}</Warn>
+                      </>
+                    )}
                   </span>
                 </div>
                 <MoreButton
@@ -353,6 +522,7 @@ export default function FridgePage() {
         </Inner>
       </main>
       <Footer />
+      <AddIngredientModal open={adding} onClose={() => setAdding(false)} onAdd={add} />
     </>
   );
 }
