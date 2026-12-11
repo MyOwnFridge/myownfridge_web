@@ -67,6 +67,7 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       dday = Math.round((date - today) / 86400000);
+      if (dday < 0) return fail(until, "오늘 이후 날짜를 입력해 주세요.");
       untilText = `${date.getMonth() + 1}월 ${date.getDate()}일`;
     }
 
