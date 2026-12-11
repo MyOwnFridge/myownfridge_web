@@ -38,7 +38,13 @@ export function PasswordInput(props) {
         {...props}
         type={show ? "text" : "password"}
         required
-        onInput={(e) => e.currentTarget.setCustomValidity("")} // 다시 입력하면 "서로 달라요" 안내 지움
+        onInput={(e) => {
+          e.currentTarget.setCustomValidity(""); // 다시 입력하면 "서로 달라요" 안내 지움
+          // 한글은 입력되지 않게 지운다 (붙여넣기 포함)
+          const v = e.currentTarget.value;
+          const clean = v.replace(/[ㄱ-ㅎㅏ-ㅣ가-힣]/g, "");
+          if (clean !== v) e.currentTarget.value = clean;
+        }}
       />
       <EyeButton
         type="button"
