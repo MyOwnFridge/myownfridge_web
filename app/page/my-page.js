@@ -1,0 +1,762 @@
+"use client";
+
+import styled from "@emotion/styled";
+import Image from "next/image";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import Footer from "@/components/Footer";
+import Header, { HEADER_HEIGHT } from "@/components/Header";
+
+// 지금은 예시 데이터. 백엔드 연결 시 로그인한 사용자 정보로 바꾼다
+const PROFILE = { name: "요리하는 동우", intro: "요리 초보, 자라나는 새싹, 셰프 지망생" };
+const COOKED = 21;
+const SAVED_INGREDIENTS = 12;
+const EXPIRING = [
+  { name: "우유", dday: 1 },
+  { name: "상추", dday: 2 },
+  { name: "계란", dday: 3 },
+];
+// shortcut: 어떤 id든 같은 김치찌개로 보여 준다. /api/recipes/ 연결 때 실제 목록으로 바꾼다
+const sampleRecipe = (id) => ({
+  id,
+  name: "김치찌개",
+  need: "김치, 돼지고기",
+  tags: "#한식 #김치 #쉬움",
+  likes: "999+",
+  views: 32,
+  image: "/images/recipe-kimchi-stew.png",
+});
+// 최근 본 기록은 아직 저장하는 곳이 없어서 예시 5개
+const RECENT = [1, 2, 3, 4, 5].map(sampleRecipe);
+
+const TABS = ["저장한 레시피", "최근 본 레시피"];
+const ACCOUNT_MENU = ["계정 정보 변경", "연동된 소셜 계정", "로그아웃", "회원탈퇴"];
+const PER_PAGE = 4;
+
+export default function MyPage() {
+  const [tab, setTab] = useState(TABS[0]);
+  const [page, setPage] = useState(1);
+  const [pinned, setPinned] = useState([]); // 찜한 레시피 id 목록
+  const [votes, setVotes] = useState({}); // { 레시피id: "like" | "dislike" }
+
+  // 레시피 찾기 화면과 같은 localStorage "pinnedRecipes"를 읽고 쓴다
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPinned(JSON.parse(localStorage.getItem("pinnedRecipes") ?? "[]"));
+  }, []);
+
+  const togglePin = (id) => {
+    const next = pinned.includes(id) ? pinned.filter((p) => p !== id) : [...pinned, id];
+    setPinned(next);
+    localStorage.setItem("pinnedRecipes", JSON.stringify(next));
+  };
+
+  // TODO: 좋아요·싫어요는 화면에만 표시된다. 백엔드 연결 때 저장 (이슈 #24)
+  const vote = (id, value) => setVotes({ ...votes, [id]: votes[id] === value ? null : value });
+
+  const pages = Math.max(1, Math.ceil(pinned.length / PER_PAGE));
+  const current = Math.min(page, pages); // 찜을 풀어 페이지가 줄면 마지막 페이지로
+  const saved = pinned.slice((current - 1) * PER_PAGE, current * PER_PAGE).map(sampleRecipe);
+
+  const pinButton = (id, size) => (
+    <PinButton
+      type="button"
+      aria-label={pinned.includes(id) ? "찜 해제" : "찜하기"}
+      aria-pressed={pinned.includes(id)}
+      onClick={() => togglePin(id)}
+    >
+      <Image
+        src={pinned.includes(id) ? "/icons/pin-on.svg" : "/icons/pin.svg"}
+        alt=""
+        width={size}
+        height={size}
+      />
+    </PinButton>
+  );
+
+  return (
+    <>
+      <Header />
+      <main style={{ paddingTop: HEADER_HEIGHT }}>
+        <Banner>
+          <ProfileCard>
+            <Image src="/icons/profile-avatar.svg" alt="" width={164} height={164} />
+            <Profile>
+              <h1>{PROFILE.name}</h1>
+              <p>{PROFILE.intro}</p>
+              {/* TODO: 프로필 수정 화면이 생기면 연결 */}
+              <button type="button">프로필 수정</button>
+            </Profile>
+            <Stats>
+              <Stat>
+                <span>만든 요리</span>
+                <p>
+                  <strong>{COOKED}</strong> 개
+                </p>
+              </Stat>
+              <Stat>
+                <span>저장한 레시피</span>
+                <p>
+                  <strong>{pinned.length}</strong> 개
+                </p>
+              </Stat>
+              <Stat $dark>
+                <span>이번 달 아낀 재료</span>
+                <p>
+                  <strong>{SAVED_INGREDIENTS}개</strong>
+                </p>
+              </Stat>
+            </Stats>
+          </ProfileCard>
+        </Banner>
+
+        <Body>
+          <Left>
+            <Tabs role="tablist" aria-label="내 레시피">
+              {TABS.map((t) => (
+                <Tab
+                  key={t}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t}
+                  onClick={() => setTab(t)}
+                >
+                  {t}
+                </Tab>
+              ))}
+            </Tabs>
+
+            {tab === TABS[0] ? (
+              <>
+                <Grid>
+                  {saved.map((r) => (
+                    <Card key={r.id}>
+                      <CardLink href={`/recipes/${r.id}`} aria-label={`${r.name} 자세히 보기`} />
+                      <Photo src={r.image} alt={r.name} width={164} height={164} />
+                      <Info>
+                        <strong>{r.name}</strong>
+                        <p>필요 재료 : {r.need}</p>
+                        <small>{r.tags}</small>
+                      </Info>
+                      <CardPin>{pinButton(r.id, 27)}</CardPin>
+                      <CardStats>
+                        <span>좋아요 수 {r.likes}</span>
+                        <span>조회수 {r.views}</span>
+                      </CardStats>
+                    </Card>
+                  ))}
+                  {saved.length === 0 && (
+                    <Empty>
+                      저장한 레시피가 없어요. <Link href="/recipes">레시피 찾기</Link>에서 핀을 눌러
+                      저장해 보세요.
+                    </Empty>
+                  )}
+                </Grid>
+                <Pager>
+                  <button
+                    type="button"
+                    aria-label="이전 페이지"
+                    disabled={current === 1}
+                    onClick={() => setPage(current - 1)}
+                  >
+                    <Image src="/icons/page-arrow.svg" alt="" width={38} height={45} />
+                  </button>
+                  <span>
+                    {current} / {pages}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="다음 페이지"
+                    disabled={current === pages}
+                    onClick={() => setPage(current + 1)}
+                  >
+                    <Image src="/icons/page-arrow.svg" alt="" width={38} height={45} />
+                  </button>
+                </Pager>
+              </>
+            ) : (
+              <Recent>
+                {RECENT.map((r) => (
+                  <Row key={r.id}>
+                    <CardLink href={`/recipes/${r.id}`} aria-label={`${r.name} 자세히 보기`} />
+                    <RowPhoto src={r.image} alt={r.name} width={169} height={169} />
+                    <h2>{r.name}</h2>
+                    <Chip>{r.need}</Chip>
+                    <small>{r.tags}</small>
+                    <RowPin>{pinButton(r.id, 40)}</RowPin>
+                    <Vote
+                      type="button"
+                      aria-label="좋아요"
+                      aria-pressed={votes[r.id] === "like"}
+                      onClick={() => vote(r.id, "like")}
+                      style={{ right: 116 }}
+                    >
+                      <Image
+                        src={votes[r.id] === "like" ? "/icons/like-on.svg" : "/icons/like.svg"}
+                        alt=""
+                        width={40}
+                        height={40}
+                      />
+                    </Vote>
+                    <Vote
+                      type="button"
+                      aria-label="싫어요"
+                      aria-pressed={votes[r.id] === "dislike"}
+                      onClick={() => vote(r.id, "dislike")}
+                      style={{ right: 55 }}
+                    >
+                      <Image
+                        src={
+                          votes[r.id] === "dislike" ? "/icons/dislike-on.svg" : "/icons/dislike.svg"
+                        }
+                        alt=""
+                        width={33}
+                        height={33}
+                      />
+                    </Vote>
+                    <Dots aria-hidden />
+                  </Row>
+                ))}
+              </Recent>
+            )}
+          </Left>
+
+          <Side>
+            <SideTitle>
+              <h2>유통기한 임박</h2>
+              <span>{EXPIRING.length}</span>
+            </SideTitle>
+            <Expiring>
+              {EXPIRING.map((e) => (
+                <li key={e.name}>
+                  {e.name}
+                  <DDay>D-{e.dday}</DDay>
+                </li>
+              ))}
+            </Expiring>
+            <FridgeLink href="/fridge">내 냉장고</FridgeLink>
+            {/* TODO: 로그인 연결 후 각 메뉴 동작 연결 */}
+            <Account>
+              {ACCOUNT_MENU.map((m) => (
+                <li key={m}>
+                  <button type="button">{m}</button>
+                </li>
+              ))}
+            </Account>
+          </Side>
+        </Body>
+      </main>
+      <Footer />
+    </>
+  );
+}
+
+// 피그마 MYPAGER 5 / 5-1 (1920px 기준)
+const Banner = styled.section`
+  height: 393px;
+  padding: 53px 89px 0 81px;
+  background: linear-gradient(to right, var(--color-main), #afe2c9);
+`;
+
+const ProfileCard = styled.div`
+  position: relative;
+  display: flex;
+  max-width: 1750px;
+  height: 285px;
+  margin: 0 auto;
+  padding: 50px 44px 0 74px;
+  border: 1px solid #e4f4e4;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: inset 0 4px 4px rgba(0, 0, 0, 0.25);
+
+  > img {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+`;
+
+const Profile = styled.div`
+  flex-shrink: 0;
+  margin: 14px 32px 0 13px;
+
+  h1 {
+    font-size: 40px;
+    line-height: 48px;
+    letter-spacing: -1px;
+  }
+
+  p {
+    color: var(--color-gray-500);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 30px;
+    letter-spacing: -0.4px;
+  }
+
+  button {
+    width: 160px;
+    height: 44px;
+    margin: 14px 0 0 -3px;
+    border: 1px solid #999;
+    border-radius: 999px;
+    background: #fff;
+    color: #999;
+    font: inherit;
+    font-size: 20px;
+    letter-spacing: -0.5px;
+    cursor: pointer;
+  }
+`;
+
+const Stats = styled.div`
+  display: flex;
+  flex: 1;
+  justify-content: flex-end;
+  gap: 15px;
+  min-width: 0;
+`;
+
+const Stat = styled.div`
+  flex: 1;
+  max-width: 275px;
+  height: 162px;
+  padding: 23px ${(p) => (p.$dark ? "26px" : "17px")} 0;
+  overflow: hidden;
+  /* 회색 칸은 테두리가 안 보인다(투명). 크기는 초록 칸과 같게 */
+  border: 1px solid ${(p) => (p.$dark ? "#e4f4e4" : "transparent")};
+  border-radius: 20px;
+  background: ${(p) => (p.$dark ? "var(--color-main)" : "#f9f9f9")};
+  color: ${(p) => (p.$dark ? "#fff" : "var(--color-gray-500)")};
+  white-space: nowrap;
+
+  span {
+    display: block;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 30px;
+    letter-spacing: -0.5px;
+  }
+
+  p {
+    margin-top: ${(p) => (p.$dark ? "9px" : "14px")};
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 56px;
+  }
+
+  strong {
+    margin-right: 4px;
+    color: ${(p) => (p.$dark ? "#fff" : "#000")};
+    font-size: 40px;
+    letter-spacing: -1px;
+  }
+`;
+
+const Body = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: 85px;
+  max-width: 1920px;
+  margin: 0 auto;
+  padding: 0 101px 93px 167px;
+
+  /* 좁은 화면에서도 카드가 두 줄로 놓이게 양옆을 줄인다 */
+  @media (max-width: 1600px) {
+    gap: 40px;
+    padding: 0 40px 93px;
+
+    aside {
+      width: 320px;
+    }
+  }
+`;
+
+const Left = styled.div`
+  flex: 1;
+  min-width: 0;
+  padding-top: 76px;
+`;
+
+const Tabs = styled.div`
+  position: relative;
+  display: flex;
+  height: 58px;
+
+  &::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 2px;
+    left: 0;
+    height: 1px;
+    background: #999;
+  }
+`;
+
+const Tab = styled.button`
+  position: relative;
+  z-index: 1;
+  width: 164px;
+  padding-top: 5px;
+  border: none;
+  border-bottom: 4px solid transparent;
+  background: none;
+  font: inherit;
+  font-size: 20px;
+  line-height: 30px;
+  letter-spacing: -0.5px;
+  align-self: stretch;
+  display: flex;
+  justify-content: center;
+  cursor: pointer;
+
+  & + & {
+    margin-left: -6px;
+  }
+
+  &[aria-selected="true"] {
+    border-bottom-color: var(--color-main);
+    border-radius: 2px;
+    font-weight: 700;
+  }
+`;
+
+const Grid = styled.ul`
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  max-width: 1066px;
+  gap: 116px 66px;
+  min-height: 574px; /* 두 줄 높이: 카드가 적어도 페이지 버튼 위치는 그대로 */
+  align-content: start;
+  margin: 82px 0 0 -10px;
+  list-style: none;
+`;
+
+const Card = styled.li`
+  position: relative;
+  display: flex;
+  gap: 21px;
+  height: 229px;
+  padding: 23px 20px 0;
+  border-radius: 5px;
+  background: #fff;
+  filter: drop-shadow(2px 4px 2px rgba(0, 0, 0, 0.05));
+`;
+
+const CardLink = styled(Link)`
+  position: absolute;
+  inset: 0;
+`;
+
+const Photo = styled(Image)`
+  flex-shrink: 0;
+  width: 164px;
+  height: 164px;
+  object-fit: cover;
+`;
+
+const Info = styled.div`
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  height: 169px;
+  padding-top: 10px;
+
+  strong {
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 30px;
+    letter-spacing: -0.6px;
+  }
+
+  p {
+    font-size: 17px;
+    font-weight: 200;
+    line-height: 30px;
+    letter-spacing: -0.425px;
+  }
+
+  small {
+    margin-top: auto;
+    color: #727272;
+    font-size: 16px;
+    font-weight: 200;
+    line-height: 30px;
+    letter-spacing: -0.4px;
+  }
+`;
+
+const PinButton = styled.button`
+  display: flex;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+`;
+
+const CardPin = styled.div`
+  position: absolute;
+  z-index: 1;
+  top: 10px;
+  right: 11px;
+`;
+
+const CardStats = styled.div`
+  position: absolute;
+  right: 19px;
+  bottom: 13px;
+  left: 20px;
+  display: flex;
+  justify-content: space-between;
+  color: #b7b7b7;
+  font-size: 15px;
+  letter-spacing: -0.375px;
+`;
+
+const Empty = styled.li`
+  grid-column: 1 / -1;
+  padding: 40px 0;
+  color: var(--color-gray-500);
+  font-size: 20px;
+  text-align: center;
+
+  a {
+    color: var(--color-main);
+    font-weight: 700;
+  }
+`;
+
+const Pager = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 60px;
+  max-width: 1066px;
+  margin-top: 52px;
+  font-size: 24px;
+  letter-spacing: -0.6px;
+
+  button {
+    display: flex;
+    border: none;
+    background: none;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+
+  button:last-of-type img {
+    transform: scaleX(-1);
+  }
+`;
+
+// 3줄이 보이고 넘치면 오른쪽 초록 막대로 스크롤
+const Recent = styled.ul`
+  max-width: 1125px;
+  height: 729px;
+  margin-top: 37px;
+  padding-right: 19px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  list-style: none;
+
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+  &::-webkit-scrollbar-track {
+    margin: 37px 0 61px;
+    border-radius: 10px;
+    background: #e2e2e2;
+  }
+  &::-webkit-scrollbar-thumb {
+    border-radius: 10px;
+    background: var(--color-main);
+  }
+`;
+
+const Row = styled.li`
+  position: relative;
+  height: 243px;
+  padding: 40px 0 0 248px;
+  border-bottom: 1px solid #d7d7d7;
+
+  h2 {
+    font-size: 48px;
+    font-weight: 500;
+    line-height: 60px;
+    letter-spacing: -1.2px;
+  }
+
+  small {
+    position: absolute;
+    top: 177px;
+    left: 248px;
+    color: #727272;
+    font-size: 20px;
+    line-height: 30px;
+    letter-spacing: -0.5px;
+  }
+`;
+
+const RowPhoto = styled(Image)`
+  position: absolute;
+  top: 34px;
+  left: 43px;
+  width: 169px;
+  height: 169px;
+  object-fit: cover;
+`;
+
+const Chip = styled.p`
+  display: inline-block;
+  min-width: 135px;
+  height: 43px;
+  margin-top: 10px;
+  padding: 0 18px;
+  border-radius: 50px;
+  background: #46906c;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 43px;
+  letter-spacing: -0.45px;
+  text-align: center;
+`;
+
+const RowPin = styled.div`
+  position: absolute;
+  z-index: 1;
+  top: 51px;
+  right: 177px;
+`;
+
+const Vote = styled.button`
+  position: absolute;
+  z-index: 1;
+  top: 51px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+`;
+
+// 점 3개 (더보기 메뉴는 아직 시안이 없다)
+const Dots = styled.span`
+  position: absolute;
+  top: 57px;
+  right: 32px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-gray-300);
+  box-shadow:
+    0 9px var(--color-gray-300),
+    0 18px var(--color-gray-300);
+`;
+
+const Side = styled.aside`
+  flex-shrink: 0;
+  width: 408px;
+  padding-top: 113px;
+`;
+
+const SideTitle = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 41px;
+  padding: 0 25px 0 1px;
+
+  h2 {
+    margin-top: 8px;
+    font-size: 32px;
+    letter-spacing: -0.8px;
+  }
+
+  span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 41px;
+    border-radius: 50%;
+    background: var(--color-main);
+    color: #fff;
+    font-size: 24px;
+    font-weight: 700;
+  }
+`;
+
+const Expiring = styled.ul`
+  margin-top: 20px;
+  list-style: none;
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    height: 43px;
+    padding: 0 27px 0 1px;
+    color: #8b8b8b;
+    font-size: 24px;
+    line-height: 43px;
+    letter-spacing: -0.6px;
+  }
+`;
+
+// 폭을 고정해 D-1, D-2, D-3의 "D"가 같은 세로줄에서 시작하게 한다
+const DDay = styled.em`
+  width: 36px;
+  color: #ff6666; /* 피그마 임박 목록 색 */
+  font-size: 21px;
+  font-style: normal;
+`;
+
+const FridgeLink = styled(Link)`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(100% - 8px);
+  height: 60px;
+  margin: 24px 0 0 -8px;
+  border-radius: 20px;
+  background: var(--color-main);
+  color: #fff;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.7px;
+`;
+
+const Account = styled.ul`
+  margin-top: 100px;
+  list-style: none;
+
+  li {
+    height: 74px;
+    border-bottom: 1px solid #e2e2e2;
+  }
+
+  button {
+    width: 100%;
+    height: 100%;
+    padding-top: 20px;
+    border: none;
+    background: none;
+    color: #8b8b8b;
+    font: inherit;
+    font-size: 25px;
+    font-weight: 300;
+    letter-spacing: -0.625px;
+    text-align: left;
+    cursor: pointer;
+  }
+`;

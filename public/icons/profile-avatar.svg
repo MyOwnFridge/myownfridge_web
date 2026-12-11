@@ -1,0 +1,29 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="164.163" height="164.163" viewBox="0 0 164.163 164.163" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Group 1707485389">
+<g id="Ellipse 6" filter="url(#filter0_d_0_140)">
+<circle cx="82.0817" cy="80.0817" r="78.0817" fill="white"/>
+</g>
+<g id="Shopicons_Regular_Account" clip-path="url(#clip0_0_140)">
+<g id="Vector">
+</g>
+<g id="Shopicon">
+<path id="Vector_2" d="M91.3966 81.6543C95.1351 79.0306 97.5561 74.9089 97.5561 70.2585C97.5561 62.3299 90.5475 55.9015 81.9031 55.9015C73.2588 55.9015 66.2501 62.3299 66.2501 70.2585C66.2501 74.9089 68.6711 79.0306 72.4096 81.6543C63.4326 85.2507 57.1192 93.7859 57.1192 103.758H106.687C106.687 93.7859 100.374 85.2507 91.3966 81.6543ZM71.4678 70.2585C71.4678 64.9811 76.1493 60.6872 81.9031 60.6872C87.6569 60.6872 92.3384 64.9811 92.3384 70.2585C92.3384 75.5359 87.6569 79.8298 81.9031 79.8298C76.1493 79.8298 71.4678 75.5359 71.4678 70.2585ZM81.9031 84.6154C91.004 84.6154 98.6727 90.7255 100.85 98.9724H62.9565C65.1336 90.7255 72.8022 84.6154 81.9031 84.6154Z" fill="#005500"/>
+</g>
+</g>
+</g>
+<defs>
+<filter id="filter0_d_0_140" x="0" y="0" width="164.163" height="164.163" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="2"/>
+<feGaussianBlur stdDeviation="2"/>
+<feComposite in2="hardAlpha" operator="out"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.25 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_140"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_140" result="shape"/>
+</filter>
+<clipPath id="clip0_0_140">
+<rect width="62.6119" height="57.4278" fill="white" transform="translate(50.5972 51.1159)"/>
+</clipPath>
+</defs>
+</svg>
