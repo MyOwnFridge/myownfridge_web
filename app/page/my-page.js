@@ -191,7 +191,12 @@ export default function MyPage() {
                       onClick={() => vote(r.id, "like")}
                       style={{ right: 116 }}
                     >
-                      <Image src="/icons/like.svg" alt="" width={40} height={40} />
+                      <Image
+                        src={votes[r.id] === "like" ? "/icons/like-on.svg" : "/icons/like.svg"}
+                        alt=""
+                        width={40}
+                        height={40}
+                      />
                     </Vote>
                     <Vote
                       type="button"
@@ -200,7 +205,14 @@ export default function MyPage() {
                       onClick={() => vote(r.id, "dislike")}
                       style={{ right: 55 }}
                     >
-                      <Image src="/icons/dislike.svg" alt="" width={33} height={33} />
+                      <Image
+                        src={
+                          votes[r.id] === "dislike" ? "/icons/dislike-on.svg" : "/icons/dislike.svg"
+                        }
+                        alt=""
+                        width={33}
+                        height={33}
+                      />
                     </Vote>
                     <Dots aria-hidden />
                   </Row>
@@ -634,13 +646,8 @@ const Vote = styled.button`
   height: 40px;
   padding: 0;
   border: none;
-  border-radius: 8px;
   background: none;
   cursor: pointer;
-
-  &[aria-pressed="true"] {
-    background: #ececec;
-  }
 `;
 
 // 점 3개 (더보기 메뉴는 아직 시안이 없다)
