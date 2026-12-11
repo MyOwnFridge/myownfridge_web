@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import LoginModal from "@/app/login/LoginModal";
 import SignupModal from "@/app/signup/SignupModal";
+import { isLoggedIn, logout } from "@/lib/api";
 
 const MENU = [
   { label: "레시피 찾기", href: "/recipes" },
@@ -20,7 +21,16 @@ export const HEADER_HEIGHT = 141;
 export default function Header() {
   const [hidden, setHidden] = useState(false);
   const [auth, setAuth] = useState(null); // 열린 창: null(없음) / "login" / "signup"
+  const [loggedIn, setLoggedIn] = useState(false);
   const pathname = usePathname();
+
+  // 로그인·로그아웃할 때마다(lib/api.js가 "auth" 신호를 보냄) 아이콘 상태를 맞춘다
+  useEffect(() => {
+    const sync = () => setLoggedIn(isLoggedIn());
+    sync();
+    window.addEventListener("auth", sync);
+    return () => window.removeEventListener("auth", sync);
+  }, []);
 
   useEffect(() => {
     let lastY = window.scrollY;
@@ -61,7 +71,14 @@ export default function Header() {
           ))}
         </Nav>
 
-        <Login type="button" aria-label="로그인" onClick={() => setAuth("login")}>
+        {/* TODO: 로그아웃 버튼 디자인이 나오면 바꾸기. 지금은 로그인 상태에서 아이콘을 누르면 확인 후 로그아웃 */}
+        <Login
+          type="button"
+          aria-label={loggedIn ? "로그아웃" : "로그인"}
+          onClick={() =>
+            loggedIn ? window.confirm("로그아웃할까요?") && logout() : setAuth("login")
+          }
+        >
           <Image src="/icons/login.svg" alt="" width={63} height={66} />
         </Login>
 

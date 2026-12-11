@@ -23,6 +23,7 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
   const ref = useRef(null);
   const [error, setError] = useState(""); // 수량 칸 아래 빨간 안내
   const [unit, setUnit] = useState(""); // 고른 단위 (안 골랐으면 빈 글자)
+  const [busy, setBusy] = useState(false); // 저장을 기다리는 중이면 "완료"를 잠가 두 번 저장되지 않게
 
   useEffect(() => {
     const dialog = ref.current;
@@ -42,8 +43,9 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
     input.reportValidity();
   };
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
+    if (busy) return; // Enter를 빠르게 두 번 눌러도 한 번만 저장
     const form = e.currentTarget;
     const { name, until, amount } = form.elements;
 
@@ -61,6 +63,7 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
     // 유통기한은 선택: 비우면 D-day 없이 추가한다 (임박 목록에도 안 들어감)
     let dday = null;
     let untilText = null;
+    let expiresAt = null; // 서버에 보낼 "2026-12-30" 모양
     if (until.value) {
       const date = parseDate(until.value);
       if (!date) return fail(until, "있는 날짜를 6자리로 입력해 주세요. 예) 261230");
@@ -69,9 +72,22 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
       dday = Math.round((date - today) / 86400000);
       if (dday < 0) return fail(until, "오늘 이후 날짜를 입력해 주세요.");
       untilText = `${date.getMonth() + 1}월 ${date.getDate()}일`;
+      expiresAt = `20${until.value.slice(0, 2)}-${until.value.slice(2, 4)}-${until.value.slice(4, 6)}`;
     }
 
-    onAdd({ name: name.value.trim(), dday, until: untilText, amount: `${count}${unit}` });
+    // 저장에 실패하면(false) 입력한 내용을 그대로 두고 창도 닫지 않는다
+    setBusy(true);
+    const ok = await onAdd({
+      name: name.value.trim(),
+      dday,
+      until: untilText,
+      amount: `${count}${unit}`,
+      quantity: count,
+      unit,
+      expiresAt,
+    });
+    setBusy(false);
+    if (!ok) return;
     form.reset();
     close();
   };
@@ -158,7 +174,9 @@ export default function AddIngredientModal({ open, onClose, onAdd }) {
           </Error>
         </Group>
 
-        <Done type="submit">완료</Done>
+        <Done type="submit" disabled={busy}>
+          {busy ? "저장 중…" : "완료"}
+        </Done>
       </form>
     </Dialog>
   );
