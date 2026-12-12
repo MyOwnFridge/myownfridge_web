@@ -152,7 +152,8 @@ function RecipesContent({ initialQuery, expiring }) {
     .filter(
       (r) => (category === "전체" || r.category === category) && r.name.includes(query.trim()),
     )
-    .sort((a, b) => (LEVEL_ORDER[a.level] ?? 9) - (LEVEL_ORDER[b.level] ?? 9)); // 같은 난이도는 받은 순서(id) 그대로
+    // 같은 난이도는 받은 순서(id) 그대로. 임박 재료 레시피(expiring)는 서버가 많이 겹치는 순으로 보내므로 다시 정렬하지 않는다
+    .sort((a, b) => (expiring ? 0 : (LEVEL_ORDER[a.level] ?? 9) - (LEVEL_ORDER[b.level] ?? 9)));
 
   return (
     <>
