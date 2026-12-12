@@ -101,7 +101,14 @@ export default function SignupModal({ open, onClose, onDone }) {
         <PasswordInput id="signup-pw2" name="password2" autoComplete="new-password" />
 
         <label htmlFor="signup-nick">닉네임</label>
-        <input id="signup-nick" name="nickname" maxLength={20} required />
+        <input
+          id="signup-nick"
+          name="nickname"
+          maxLength={20}
+          required
+          pattern=".*\S.*"
+          title="띄어쓰기만 넣을 수 없어요"
+        />
 
         <SignupSubmit type="submit" disabled={busy}>
           회원가입

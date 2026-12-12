@@ -99,7 +99,9 @@ export default function ShoppingPage() {
       if (!isLoggedIn()) {
         setItems(loadLocal(LOCAL_SHOPPING));
         const ids = JSON.parse(localStorage.getItem("pinnedRecipes") ?? "[]");
-        const today = new Date().toISOString().slice(0, 10);
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`; // UTC가 아니라 내 시간대의 오늘
         // 유통기한이 지난 재료는 냉장고에 없는 것으로 본다 (서버 규칙과 같다)
         const have = loadLocal(LOCAL_FRIDGE)
           .filter((it) => !it.expires_at || it.expires_at >= today)

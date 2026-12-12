@@ -29,10 +29,12 @@ const fromServer = (r, loggedIn) => ({
 
 // 레시피는 60개뿐이라 한 번에 다 받아 화면에서 나누고 정렬한다 (한 쪽 최대 50개라 쪽을 넘기며 받음)
 // shortcut: 전부 받아 화면에서 정렬, 레시피가 수백 개로 늘면 서버에 ?ordering=level 을 만든다
-async function fetchAllRecipes() {
+// expiring 이면 GET /api/recommendations/?expiring=1 : 내 임박 재료가 하나라도 들어간 레시피 (많이 겹치는 순)
+async function fetchAllRecipes(expiring) {
+  const path = expiring ? "/api/recommendations/?expiring=1&" : "/api/recipes/?";
   const all = [];
   for (let page = 1; ; page++) {
-    const data = await api(`/api/recipes/?page_size=50&page=${page}`);
+    const data = await api(`${path}page_size=50&page=${page}`);
     all.push(...data.results);
     if (!data.next) return all;
   }
@@ -43,6 +45,7 @@ const SORTS = ["인기순", "추천순", "최신순", "조회순"];
 
 // 헤더 검색(/recipes?q=김치)으로 들어오면 주소의 q를 처음 검색어로 넣는다
 // 새 검색으로 q가 바뀌면 key가 달라져 화면이 처음 상태로 다시 시작한다
+// 메인 임박 재료에서 들어오면(/recipes?expiring=1) 임박 재료로 만들 수 있는 레시피만 보여 준다
 export default function RecipesPage() {
   return (
     <Suspense>
@@ -52,11 +55,13 @@ export default function RecipesPage() {
 }
 
 function RecipesWithQuery() {
-  const q = useSearchParams().get("q") ?? "";
-  return <RecipesContent key={q} initialQuery={q} />;
+  const params = useSearchParams();
+  const q = params.get("q") ?? "";
+  const expiring = params.get("expiring") === "1";
+  return <RecipesContent key={`${q}-${expiring}`} initialQuery={q} expiring={expiring} />;
 }
 
-function RecipesContent({ initialQuery }) {
+function RecipesContent({ initialQuery, expiring }) {
   const [category, setCategory] = useState("전체");
   const [query, setQuery] = useState(initialQuery);
   const [sort, setSort] = useState(SORTS[0]);
@@ -75,18 +80,18 @@ function RecipesContent({ initialQuery }) {
       const loggedIn = isLoggedIn();
       setRecipes([]);
       setStatus("레시피를 불러오는 중이에요…"); // 렌더 서버가 잠들어 있으면 첫 응답이 30초~1분 걸린다
-      fetchAllRecipes()
+      fetchAllRecipes(expiring && loggedIn) // 임박 재료 추천은 로그인해야 받을 수 있다
         .then((list) => {
           if (mine !== latest) return;
           setRecipes(list.map((r) => fromServer(r, loggedIn)));
-          setStatus("레시피가 없어요.");
+          setStatus(expiring ? "임박 재료로 만들 수 있는 레시피가 없어요." : "레시피가 없어요.");
         })
         .catch((err) => mine === latest && setStatus(err.message));
     };
     load();
     window.addEventListener("auth", load);
     return () => window.removeEventListener("auth", load);
-  }, []);
+  }, [expiring]);
 
   // 로그인하지 않았을 때의 찜은 브라우저(localStorage)에 "pinnedRecipes"로 저장한다 (새로고침해도 남는다)
   useEffect(() => {
@@ -134,7 +139,8 @@ function RecipesContent({ initialQuery }) {
     .filter(
       (r) => (category === "전체" || r.category === category) && r.name.includes(query.trim()),
     )
-    .sort((a, b) => (LEVEL_ORDER[a.level] ?? 9) - (LEVEL_ORDER[b.level] ?? 9)); // 같은 난이도는 받은 순서(id) 그대로
+    // 같은 난이도는 받은 순서(id) 그대로. 임박 재료 레시피(expiring)는 서버가 많이 겹치는 순으로 보내므로 다시 정렬하지 않는다
+    .sort((a, b) => (expiring ? 0 : (LEVEL_ORDER[a.level] ?? 9) - (LEVEL_ORDER[b.level] ?? 9)));
 
   return (
     <>

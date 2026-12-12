@@ -8,6 +8,7 @@ import AuthDialog, { PasswordInput, Submit } from "@/components/AuthDialog";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
 import { ErrorText } from "@/app/login/LoginModal";
+import { expiringOf } from "@/lib/expiring";
 import { api, isLoggedIn, logout } from "@/lib/api";
 
 // 예시: 어떤 id든 같은 김치찌개로 보여 준다
@@ -34,20 +35,6 @@ const recipeFromServer = (r) => ({
   remote: !!r.image_url,
   reaction: r.my_reaction,
 });
-
-// 재료 중 유통기한이 오늘~3일 뒤인 것 (내 냉장고의 "유통기한 임박"·서버의 "임박"과 같은 3일. 이미 지난 것은 뺀다)
-const expiringOf = (ingredients) => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return ingredients
-    .filter((it) => it.expires_at)
-    .map((it) => {
-      const [y, m, d] = it.expires_at.split("-").map(Number);
-      return { name: it.name, dday: Math.round((new Date(y, m - 1, d) - today) / 86400000) };
-    })
-    .filter((e) => e.dday >= 0 && e.dday <= 3)
-    .sort((a, b) => a.dday - b.dday);
-};
 
 // 찜한 레시피를 끝까지 받는다 (서버는 한 번에 최대 50개라 다음 쪽이 있으면 이어서 받는다)
 async function fetchAllFavorites() {
@@ -486,7 +473,15 @@ function AccountDialog({ open, me, onClose, onSaved, onPassword }) {
         <label htmlFor="acc-id">아이디</label>
         <input id="acc-id" defaultValue={me?.username} readOnly />
         <label htmlFor="acc-nick">닉네임</label>
-        <input id="acc-nick" name="nickname" defaultValue={me?.nickname} maxLength={20} required />
+        <input
+          id="acc-nick"
+          name="nickname"
+          defaultValue={me?.nickname}
+          maxLength={20}
+          required
+          pattern=".*\S.*"
+          title="띄어쓰기만 넣을 수 없어요"
+        />
         <label htmlFor="acc-bio">한 줄 소개</label>
         <input id="acc-bio" name="bio" defaultValue={me?.bio} maxLength={100} />
         <TextButton type="button" onClick={onPassword}>
