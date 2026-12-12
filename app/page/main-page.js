@@ -2,12 +2,42 @@
 
 import styled from "@emotion/styled";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
 import RecipeCarousel from "@/components/RecipeCarousel";
 import Survey from "@/components/Survey";
+import { api, isLoggedIn } from "@/lib/api";
+import { EXPIRING_SAMPLE, expiringOf } from "@/lib/expiring";
 
 export default function Home() {
+  // 유통기한이 오늘~3일 뒤인 재료. 로그인했으면 내 냉장고(GET /api/ingredients/)에서 고른다
+  const [expiring, setExpiring] = useState(EXPIRING_SAMPLE);
+  const [status, setStatus] = useState("");
+
+  useEffect(() => {
+    let latest = 0; // 늦게 도착한 옛 응답은 버린다
+    const load = () => {
+      const mine = ++latest;
+      if (!isLoggedIn()) {
+        setStatus("");
+        return setExpiring(EXPIRING_SAMPLE);
+      }
+      setExpiring([]);
+      setStatus("불러오는 중이에요…");
+      api("/api/ingredients/")
+        .then((ingredients) => {
+          if (mine !== latest) return;
+          setExpiring(expiringOf(ingredients));
+          setStatus("3일 안에 유통기한이 끝나는 재료가 없어요.");
+        })
+        .catch((err) => mine === latest && setStatus(err.message));
+    };
+    load();
+    window.addEventListener("auth", load);
+    return () => window.removeEventListener("auth", load);
+  }, []);
+
   return (
     <>
       <Header />
@@ -33,13 +63,20 @@ export default function Home() {
             <Fresh>
               <FreshHead>
                 <h2>임박 재료</h2>
-                <span>임박 10개</span>
+                <span>임박 {expiring.length}개</span>
               </FreshHead>
-              {/* 백엔드 연결 시 /api/ingredients/ 의 유통기한 임박 재료가 들어갈 자리 */}
               <FreshList>
-                {[0, 1, 2, 3].map((i) => (
-                  <li key={i} />
+                {/* 유통기한이 짧은 순서로 5개까지만 (숫자는 임박 재료 전체 개수) */}
+                {expiring.slice(0, 5).map((e, i) => (
+                  <li key={i}>
+                    {/* 누르면 레시피 찾기에서 임박 재료가 하나라도 들어간 레시피를 본다 */}
+                    <Link href="/recipes?expiring=1">
+                      {e.name}
+                      <em>{e.dday === 0 ? "D-day" : `D-${e.dday}`}</em>
+                    </Link>
+                  </li>
                 ))}
+                {!expiring.length && <FreshEmpty role="status">{status}</FreshEmpty>}
               </FreshList>
               <FreshButton type="button">임박 재료로 요리하기</FreshButton>
             </Fresh>
@@ -166,6 +203,33 @@ const FreshList = styled.ul`
     height: 80px;
     border-bottom: 1px solid #bdbdbd;
   }
+
+  a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 100%;
+    padding: 0 8px;
+    font-size: 24px;
+    letter-spacing: -0.6px;
+  }
+
+  a:hover {
+    background: var(--color-gray-100);
+  }
+
+  em {
+    color: #ff6666; /* 마이페이지 임박 목록과 같은 색 */
+    font-size: 21px;
+    font-style: normal;
+  }
+`;
+
+const FreshEmpty = styled.p`
+  padding-top: 24px;
+  color: var(--color-gray-500);
+  font-size: 20px;
+  text-align: center;
 `;
 
 const FreshButton = styled.button`
