@@ -108,7 +108,7 @@ export default function Survey() {
             $active={answers[step] === i}
           >
             <strong>{o.title}</strong>
-            <span>{o.desc}</span>
+            {o.desc && <span>{o.desc}</span>}
           </Option>
         ))}
       </Options>
@@ -172,27 +172,28 @@ const Fill = styled.div`
   transition: width 0.3s;
 `;
 
+// 질문이 보기보다 눈에 띄게: 보기보다 조금 크고 진하게
 const Question = styled.p`
-  min-height: 24px;
-  margin-top: 12px;
-  color: var(--color-gray-500);
-  font-size: 20px;
+  margin-top: 16px;
+  color: var(--color-text);
+  font-size: 22px;
+  font-weight: 700;
   letter-spacing: -0.5px;
 `;
 
 const Options = styled.div`
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 23px;
-  margin-top: 12px;
+  gap: 16px;
+  margin-top: 14px;
 `;
 
 const Option = styled.button`
   display: flex;
   flex-direction: column;
   justify-content: center;
-  height: 120px;
-  padding: 0 20px;
+  height: 100px;
+  padding: 0 18px;
   border: 1px solid ${(p) => (p.$active ? "var(--color-main)" : "var(--color-gray-300)")};
   border-radius: 8px;
   box-shadow: ${(p) => (p.$active ? "0 0 0 1px var(--color-main)" : "none")};
@@ -203,15 +204,18 @@ const Option = styled.button`
   transition: border-color 0.2s;
 
   strong {
-    font-size: 24px;
-    letter-spacing: -0.6px;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.45;
+    letter-spacing: -0.45px;
+    word-break: keep-all; /* 긴 보기도 "있어/요"처럼 글자 중간이 아니라 띄어쓰기에서 줄을 바꾼다 */
   }
 
   span {
-    margin-top: 2px;
+    margin-top: 4px;
     color: var(--color-gray-500);
-    font-size: 20px;
-    letter-spacing: -0.5px;
+    font-size: 16px;
+    letter-spacing: -0.4px;
   }
 `;
 
