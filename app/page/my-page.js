@@ -56,6 +56,16 @@ const expiringOf = (ingredients) => {
     .sort((a, b) => a.dday - b.dday);
 };
 
+// 찜한 레시피를 끝까지 받는다 (서버는 한 번에 최대 50개라 다음 쪽이 있으면 이어서 받는다)
+async function fetchAllFavorites() {
+  const all = [];
+  for (let page = 1; ; page++) {
+    const data = await api(`/api/favorites/?page_size=50&page=${page}`);
+    all.push(...data.results);
+    if (!data.next) return all;
+  }
+}
+
 const TABS = ["저장한 레시피", "최근 본 레시피"];
 const ACCOUNT_MENU = ["계정 정보 변경", "연동된 소셜 계정", "로그아웃", "회원탈퇴"];
 const PER_PAGE = 4;
@@ -85,14 +95,14 @@ export default function MyPage() {
       }
       Promise.all([
         api("/api/me/"),
-        api("/api/favorites/?page_size=50"),
+        fetchAllFavorites(),
         api("/api/recent-recipes/?page_size=20"),
         api("/api/ingredients/"),
       ])
         .then(([meData, fav, rec, ingredients]) => {
           if (mine !== latest) return;
           setMe(meData);
-          setFavorites(fav.results.map(recipeFromServer));
+          setFavorites(fav.map(recipeFromServer));
           setRecent(rec.results.map(recipeFromServer));
           setExpiring(expiringOf(ingredients));
         })
@@ -155,9 +165,31 @@ export default function MyPage() {
     });
   };
 
-  // 오른쪽 계정 메뉴. 계정 정보 변경·연동된 소셜 계정은 화면이 아직 없다
+  // 닉네임(20자)·소개(100자)를 PATCH /api/me/ 로 바꾼다
+  const editProfile = async () => {
+    if (!me) return alert("로그인하면 프로필을 바꿀 수 있어요.");
+    // shortcut: 브라우저 기본 입력창을 쓴다. 프로필 수정 화면 시안이 나오면 바꾼다
+    const nickname = prompt("닉네임 (20자까지)", me.nickname);
+    if (nickname === null) return; // 취소
+    const bio = prompt("한 줄 소개 (100자까지)", me.bio);
+    if (bio === null) return;
+    try {
+      setMe(
+        await api("/api/me/", {
+          method: "PATCH",
+          body: { nickname: nickname.trim(), bio: bio.trim() },
+        }),
+      );
+    } catch (err) {
+      alert(err.message); // 너무 길면 서버가 400으로 안내
+    }
+  };
+
+  // 오른쪽 계정 메뉴. 계정 정보 변경(비밀번호)·연동된 소셜 계정은 서버 API가 아직 없다
   const accountAction = async (menu) => {
-    if ((menu === "로그아웃" || menu === "회원탈퇴") && !isLoggedIn()) {
+    if (menu === "계정 정보 변경" || menu === "연동된 소셜 계정") {
+      alert("아직 준비 중인 기능이에요.");
+    } else if ((menu === "로그아웃" || menu === "회원탈퇴") && !isLoggedIn()) {
       alert("로그인이 필요해요. 오른쪽 위 프로필 아이콘을 눌러 로그인해 주세요.");
     } else if (menu === "로그아웃") {
       if (confirm("로그아웃할까요?")) logout();
@@ -208,9 +240,12 @@ export default function MyPage() {
             <Image src="/icons/profile-avatar.svg" alt="" width={164} height={164} />
             <Profile>
               <h1>{me ? me.nickname : PROFILE.name}</h1>
-              <p>{me ? me.bio : PROFILE.intro}</p>
-              {/* TODO: 프로필 수정 화면이 생기면 연결 */}
-              <button type="button">프로필 수정</button>
+              <p>
+                {me ? me.bio || "아직 소개가 없어요. 프로필 수정에서 써 보세요." : PROFILE.intro}
+              </p>
+              <button type="button" onClick={editProfile}>
+                프로필 수정
+              </button>
             </Profile>
             <Stats>
               <Stat>
