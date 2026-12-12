@@ -40,6 +40,7 @@ const fromServer = (it) => ({
   name: it.name,
   recipe: it.recipes.map((r) => r.title).join(", ") || "없음",
   quantity: it.quantity,
+  unit: it.unit,
   checked: it.checked,
   saved: true, // 서버에 있는 항목
 });
@@ -73,6 +74,7 @@ export default function ShoppingPage() {
   const [items, setItems] = useState(SAMPLE);
   const [lacking, setLacking] = useState(LACKING);
   const [recipesOpen, setRecipesOpen] = useState(false);
+  const [busy, setBusy] = useState([]); // 서버에 저장 중인 항목 id·재료 이름 (끝날 때까지 다시 누를 수 없다)
 
   // 로그인했으면 GET /api/shopping-items/ 로 내 장보기 목록을,
   // GET /api/shopping-items/suggestions/ 로 찜한 레시피 재료 중 냉장고에 없는 재료를 받는다 (이슈 #13)
@@ -101,7 +103,10 @@ export default function ShoppingPage() {
   }, []);
 
   // 서버 항목은 PATCH /api/shopping-items/{id}/ 로 바꾸고, 서버가 돌려준 값으로 화면을 맞춘다
+  // 저장이 끝나기 전에 또 누르면 두 요청이 같은 개수를 보내 하나가 사라지므로, 끝날 때까지 막는다
   const change = async (item, fields) => {
+    if (busy.includes(item.id)) return;
+    setBusy((b) => [...b, item.id]);
     try {
       const next = item.saved
         ? fromServer(
@@ -111,24 +116,36 @@ export default function ShoppingPage() {
       setItems((list) => list.map((x) => (x.id === item.id ? next : x)));
     } catch (err) {
       alert(err.message);
+    } finally {
+      setBusy((b) => b.filter((x) => x !== item.id));
     }
   };
+  // 1.3 - 1 = 0.30000000000000004 처럼 생기는 소수 오차를 없앤다 (서버는 소수 둘째 자리까지만 받는다)
+  const step = (quantity, by) => Math.round((quantity + by) * 100) / 100;
   // 담기: 처음이면 1개 담고, 이미 담았으면 하나 더
   const add = (item) =>
-    change(item, item.checked ? { quantity: item.quantity + 1 } : { checked: true, quantity: 1 });
+    change(
+      item,
+      item.checked ? { quantity: step(item.quantity, 1) } : { checked: true, quantity: 1 },
+    );
   // X를 한 번 누르면 하나씩 줄고, 1개였으면 담은 목록에서 빠진다
   const remove = (item) =>
-    change(item, item.quantity > 1 ? { quantity: item.quantity - 1 } : { checked: false });
+    change(item, item.quantity > 1 ? { quantity: step(item.quantity, -1) } : { checked: false });
 
   // 부족한 재료를 누르면 그 재료만 보여 준다. 장보기 목록에 없으면 POST /api/shopping-items/ 로 먼저 넣는다
   const pickLacking = async (name) => {
     if (query === name) return setQuery(""); // 한 번 더 누르면 전체 보기
+    // 서버가 장보기 재료 이름을 부족한 재료와 같은 표기('계란' -> '달걀')로 저장하므로 이름만 비교하면 된다
     if (isLoggedIn() && !items.some((i) => i.name === name)) {
+      if (busy.includes(name)) return; // 두 번 눌러 같은 재료가 두 번 들어가지 않게
+      setBusy((b) => [...b, name]);
       try {
         const saved = await api("/api/shopping-items/", { method: "POST", body: { name } });
         setItems((list) => [...list, fromServer(saved)]);
       } catch (err) {
         return alert(err.message);
+      } finally {
+        setBusy((b) => b.filter((x) => x !== name));
       }
     }
     setQuery(name);
@@ -180,6 +197,7 @@ export default function ShoppingPage() {
                   key={name}
                   type="button"
                   aria-pressed={query === name}
+                  disabled={busy.includes(name)}
                   onClick={() => pickLacking(name)}
                 >
                   {name}
@@ -198,7 +216,12 @@ export default function ShoppingPage() {
                     </p>
                     <span>활용 가능한 레시피 : {i.recipe}</span>
                   </div>
-                  <AddButton type="button" aria-label={`${i.name} 담기`} onClick={() => add(i)}>
+                  <AddButton
+                    type="button"
+                    aria-label={`${i.name} 담기`}
+                    disabled={busy.includes(i.id)}
+                    onClick={() => add(i)}
+                  >
                     담기
                   </AddButton>
                 </Row>
@@ -215,11 +238,15 @@ export default function ShoppingPage() {
                   <Image src={imageOf(i.name)} alt="" width={110} height={110} />
                   <div>
                     <strong>{i.name}</strong>
-                    <span>{i.quantity}개</span>
+                    <span>
+                      {i.quantity}
+                      {i.unit || "개"}
+                    </span>
                   </div>
                   <button
                     type="button"
                     aria-label={`${i.name} 하나 빼기`}
+                    disabled={busy.includes(i.id)}
                     onClick={() => remove(i)}
                   >
                     <CloseIcon />
