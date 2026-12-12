@@ -8,13 +8,9 @@ import AuthDialog, { PasswordInput, Submit } from "@/components/AuthDialog";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
 import { ErrorText } from "@/app/login/LoginModal";
-import { EXPIRING_SAMPLE, expiringOf } from "@/lib/expiring";
+import { expiringOf } from "@/lib/expiring";
 import { api, isLoggedIn, logout } from "@/lib/api";
 
-// 로그인하지 않았을 때 보여 주는 예시 데이터
-const PROFILE = { name: "요리하는 동우", intro: "요리 초보, 자라나는 새싹, 셰프 지망생" };
-const COOKED = 21;
-const SAVED_INGREDIENTS = 12;
 // 예시: 어떤 id든 같은 김치찌개로 보여 준다
 const sampleRecipe = (id) => ({
   id,
@@ -55,7 +51,38 @@ const TABS = ["저장한 레시피", "최근 본 레시피"];
 const ACCOUNT_MENU = ["계정 정보 변경", "로그아웃", "회원탈퇴"];
 const PER_PAGE = 4;
 
+// 로그인해야 들어올 수 있다. 로그인 전이면 로그인 창을 띄우고 안내만 보여 준다
 export default function MyPage() {
+  const [loggedIn, setLoggedIn] = useState(null); // null = 아직 모름 (처음 그릴 때 깜빡이지 않게)
+
+  useEffect(() => {
+    const sync = () => setLoggedIn(isLoggedIn());
+    sync();
+    if (!isLoggedIn()) window.dispatchEvent(new Event("login-required")); // 헤더가 로그인 창을 연다
+    window.addEventListener("auth", sync);
+    return () => window.removeEventListener("auth", sync);
+  }, []);
+
+  return (
+    <>
+      <Header />
+      {loggedIn && <MyPageContent />}
+      {loggedIn === false && (
+        <>
+          <Gate style={{ paddingTop: HEADER_HEIGHT }}>
+            <h1>로그인이 필요해요</h1>
+            <p>
+              로그인하면 마이페이지를 볼 수 있어요. 오른쪽 위 프로필 아이콘을 눌러 로그인해 주세요.
+            </p>
+          </Gate>
+          <Footer />
+        </>
+      )}
+    </>
+  );
+}
+
+function MyPageContent() {
   const [tab, setTab] = useState(TABS[0]);
   const [page, setPage] = useState(1);
   const [pinned, setPinned] = useState([]); // 찜한 레시피 id 목록
@@ -64,7 +91,7 @@ export default function MyPage() {
   const [me, setMe] = useState(null);
   const [favorites, setFavorites] = useState(null);
   const [recent, setRecent] = useState(null);
-  const [expiring, setExpiring] = useState(EXPIRING_SAMPLE);
+  const [expiring, setExpiring] = useState([]);
 
   // 로그인했으면 내 정보(GET /api/me/), 찜(GET /api/favorites/), 최근 본 레시피(GET /api/recent-recipes/),
   // 내 재료(GET /api/ingredients/, 유통기한 임박용)를 한 번에 받는다
@@ -76,7 +103,7 @@ export default function MyPage() {
         setMe(null);
         setFavorites(null);
         setRecent(null);
-        return setExpiring(EXPIRING_SAMPLE);
+        return setExpiring([]);
       }
       Promise.all([
         api("/api/me/"),
@@ -153,26 +180,9 @@ export default function MyPage() {
     });
   };
 
-  // 닉네임(20자)·소개(100자)를 PATCH /api/me/ 로 바꾼다
-  const editProfile = async () => {
-    if (!me) return alert("로그인하면 프로필을 바꿀 수 있어요.");
-    // shortcut: 브라우저 기본 입력창을 쓴다. 프로필 수정 화면 시안이 나오면 바꾼다
-    const nickname = prompt("닉네임 (20자까지)", me.nickname);
-    if (nickname === null) return; // 취소
-    if (!nickname.trim()) return alert("닉네임을 입력해 주세요."); // 비우면 이름 자리가 빈다
-    const bio = prompt("한 줄 소개 (100자까지)", me.bio);
-    if (bio === null) return;
-    try {
-      setMe(
-        await api("/api/me/", {
-          method: "PATCH",
-          body: { nickname: nickname.trim(), bio: bio.trim() },
-        }),
-      );
-    } catch (err) {
-      alert(err.message); // 너무 길면 서버가 400으로 안내
-    }
-  };
+  // 계정 정보 변경 창(닉네임·소개)이 열려 있는지. "프로필 수정" 버튼과 "계정 정보 변경" 메뉴가 같이 쓴다
+  const [accountOpen, setAccountOpen] = useState(false);
+  const editProfile = () => (me ? setAccountOpen(true) : alert(NOT_LOADED));
 
   // 비밀번호를 받는 창 ("change" 비밀번호 변경, "delete" 회원탈퇴, null 닫힘)
   const [passwordMode, setPasswordMode] = useState(null);
@@ -183,8 +193,10 @@ export default function MyPage() {
       alert("로그인이 필요해요. 오른쪽 위 프로필 아이콘을 눌러 로그인해 주세요.");
     } else if (menu === "로그아웃") {
       if (confirm("로그아웃할까요?")) logout();
+    } else if (menu === "회원탈퇴") {
+      setPasswordMode("delete");
     } else {
-      setPasswordMode(menu === "회원탈퇴" ? "delete" : "change");
+      editProfile();
     }
   };
 
@@ -212,16 +224,13 @@ export default function MyPage() {
 
   return (
     <>
-      <Header />
       <main style={{ paddingTop: HEADER_HEIGHT }}>
         <Banner>
           <ProfileCard>
             <Image src="/icons/profile-avatar.svg" alt="" width={164} height={164} />
             <Profile>
-              <h1>{me ? me.nickname : PROFILE.name}</h1>
-              <p>
-                {me ? me.bio || "아직 소개가 없어요. 프로필 수정에서 써 보세요." : PROFILE.intro}
-              </p>
+              <h1>{me?.nickname}</h1>
+              <p>{me && (me.bio || "아직 소개가 없어요. 프로필 수정에서 써 보세요.")}</p>
               <button type="button" onClick={editProfile}>
                 프로필 수정
               </button>
@@ -230,7 +239,7 @@ export default function MyPage() {
               <Stat>
                 <span>만든 요리</span>
                 <p>
-                  <strong>{me ? me.cooked_count : COOKED}</strong> 개
+                  <strong>{me?.cooked_count ?? 0}</strong> 개
                 </p>
               </Stat>
               <Stat>
@@ -242,7 +251,7 @@ export default function MyPage() {
               <Stat $dark>
                 <span>이번 달 아낀 재료</span>
                 <p>
-                  <strong>{me ? me.saved_ingredients_count : SAVED_INGREDIENTS}개</strong>
+                  <strong>{me?.saved_ingredients_count ?? 0}개</strong>
                 </p>
               </Stat>
             </Stats>
@@ -405,6 +414,16 @@ export default function MyPage() {
         </Body>
       </main>
       {/* 열 때마다 새로 그려서, Esc로 닫았을 때 입력한 비밀번호가 다음에 남아 있지 않게 한다 */}
+      <AccountDialog
+        open={accountOpen}
+        me={me}
+        onClose={() => setAccountOpen(false)}
+        onSaved={setMe}
+        onPassword={() => {
+          setAccountOpen(false);
+          setPasswordMode("change");
+        }}
+      />
       <PasswordDialog
         key={passwordMode ?? "closed"}
         mode={passwordMode}
@@ -416,6 +435,66 @@ export default function MyPage() {
 }
 
 const NOT_LOADED = "내 정보를 아직 불러오지 못했어요. 새로고침해 주세요.";
+
+// 계정 정보 변경 창: 닉네임(20자)·한 줄 소개(100자)를 PATCH /api/me/ 로 바꾼다. 아이디는 바꿀 수 없다
+function AccountDialog({ open, me, onClose, onSaved, onPassword }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const close = () => {
+    setError("");
+    onClose();
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const { nickname, bio } = e.currentTarget.elements;
+    setBusy(true);
+    try {
+      onSaved(
+        await api("/api/me/", {
+          method: "PATCH",
+          body: { nickname: nickname.value.trim(), bio: bio.value.trim() },
+        }),
+      );
+      close();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthDialog open={open} onClose={close} labelledBy="account-title" top={70}>
+      <h2 id="account-title">계정 정보 변경</h2>
+      <DialogText>닉네임과 한 줄 소개를 바꿀 수 있어요.</DialogText>
+      {/* 열 때마다 칸을 새로 만들어, 고치다 닫은 내용이 남지 않고 저장된 값으로 채워진다 */}
+      <PasswordForm key={open ? "open" : "closed"} onSubmit={submit}>
+        <label htmlFor="acc-id">아이디</label>
+        <input id="acc-id" defaultValue={me?.username} readOnly />
+        <label htmlFor="acc-nick">닉네임</label>
+        <input
+          id="acc-nick"
+          name="nickname"
+          defaultValue={me?.nickname}
+          maxLength={20}
+          required
+          pattern=".*\S.*"
+          title="띄어쓰기만 넣을 수 없어요"
+        />
+        <label htmlFor="acc-bio">한 줄 소개</label>
+        <input id="acc-bio" name="bio" defaultValue={me?.bio} maxLength={100} />
+        <TextButton type="button" onClick={onPassword}>
+          비밀번호 변경
+        </TextButton>
+        <ActionButton type="submit" disabled={busy} $gap={84}>
+          저장
+        </ActionButton>
+        <ErrorText role="alert">{error}</ErrorText>
+      </PasswordForm>
+    </AuthDialog>
+  );
+}
 
 // 비밀번호 변경·회원탈퇴 창. 로그인 창과 같은 틀(AuthDialog)이라 입력한 비밀번호가 가려진다
 function PasswordDialog({ mode, onClose }) {
@@ -459,7 +538,7 @@ function PasswordDialog({ mode, onClose }) {
 
   const changing = mode === "change";
   return (
-    <AuthDialog open={!!mode} onClose={close} labelledBy="password-title">
+    <AuthDialog open={!!mode} onClose={close} labelledBy="password-title" top={70}>
       <h2 id="password-title">{changing ? "비밀번호 변경" : "회원탈퇴"}</h2>
       <DialogText>
         {changing
@@ -477,14 +556,43 @@ function PasswordDialog({ mode, onClose }) {
             <PasswordInput id="pw-again" name="again" autoComplete="new-password" />
           </>
         )}
-        <Submit type="submit" disabled={busy}>
+        <ActionButton type="submit" disabled={busy} $gap={changing ? 133 : 343}>
           {changing ? "비밀번호 바꾸기" : "탈퇴하기"}
-        </Submit>
+        </ActionButton>
         <ErrorText role="alert">{error}</ErrorText>
       </PasswordForm>
     </AuthDialog>
   );
 }
+
+// 로그인 전에 마이페이지로 들어왔을 때 보이는 안내
+const Gate = styled.main`
+  min-height: 60vh;
+  text-align: center;
+
+  h1 {
+    padding-top: 120px;
+    font-size: 40px;
+  }
+
+  p {
+    margin-top: 16px;
+    color: var(--color-gray-500);
+    font-size: 20px;
+  }
+`;
+
+const TextButton = styled.button`
+  display: block;
+  margin-top: 28px;
+  border: none;
+  background: none;
+  color: var(--color-gray-500);
+  font: inherit;
+  font-size: 18px;
+  text-decoration: underline;
+  cursor: pointer;
+`;
 
 const DialogText = styled.p`
   margin-top: 12px;
@@ -492,12 +600,22 @@ const DialogText = styled.p`
   font-size: 20px;
 `;
 
+// 피그마(계정 정보 변경·회원탈퇴): 제목 y=70, 첫 칸 제목 y=213, 칸 사이 105px
 const PasswordForm = styled.form`
-  margin-top: 40px;
+  margin-top: 59px;
 
   label {
-    margin-top: 24px;
+    margin-top: 18px;
   }
+
+  input[readonly] {
+    color: #828282; /* 바꿀 수 없는 칸(아이디)은 회색 */
+  }
+`;
+
+// 피그마: 버튼 윗부분이 창 맨 위에서 643px. 바로 위 칸이 창마다 달라서 위 간격($gap)을 따로 준다
+const ActionButton = styled(Submit)`
+  margin-top: ${(p) => p.$gap}px;
 `;
 
 // 피그마 MYPAGER 5 / 5-1 (1920px 기준)

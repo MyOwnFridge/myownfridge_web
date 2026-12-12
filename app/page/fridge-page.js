@@ -8,6 +8,7 @@ import AddIngredientModal from "@/app/add-ingredient/AddIngredientModal";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
 import { api, isLoggedIn } from "@/lib/api";
+import { LOCAL_FRIDGE, loadLocal, saveLocal } from "@/lib/local";
 
 const STORAGES = ["냉장", "냉동", "실온"];
 const CATEGORIES = ["전체", "채소", "육류·해산물", "유제품·계란", "양념·소스"];
@@ -182,7 +183,7 @@ function fromServer(it) {
   return { ...it, amount: `${it.quantity}${it.unit}`, dday, until };
 }
 
-const SOON = 7; // D-7 이내면 "유통기한 임박" 목록에 넣고 개수에도 센다
+const SOON = 3; // D-3 이내면 "유통기한 임박" 목록에 넣고 개수에도 센다 (백엔드 EXPIRING_DAYS와 같은 3일)
 const URGENT = 3; // D-3 이내는 빨간색(--color-warning)으로 표시 (이슈 #7)
 
 export default function FridgePage() {
@@ -193,13 +194,13 @@ export default function FridgePage() {
   const [openMenu, setOpenMenu] = useState(null); // ⋮ 메뉴가 열린 재료 id
   const [adding, setAdding] = useState(false); // 재료추가 창이 열려 있는지
 
-  // 로그인했으면 서버에서 내 재료를 보여 주고, 로그아웃 상태에서는 아무것도 보여 주지 않는다 (로그인·로그아웃하면 다시 읽음)
+  // 로그인했으면 서버에서 내 재료를, 로그아웃 상태에서는 이 브라우저에 저장한 재료를 보여 준다 (로그인·로그아웃하면 다시 읽음)
   useEffect(() => {
     let latest = 0; // 가장 마지막 요청 번호. 늦게 도착한 옛 응답(예: 로그아웃 전 계정 것)은 버린다
     const load = () => {
       const mine = ++latest;
       setItems([]);
-      if (!isLoggedIn()) return;
+      if (!isLoggedIn()) return setItems(loadLocal(LOCAL_FRIDGE).map(fromServer));
       api("/api/ingredients/")
         .then((list) => mine === latest && setItems(list.map(fromServer)))
         .catch((err) => mine === latest && alert(err.message));
@@ -217,8 +218,9 @@ export default function FridgePage() {
     return () => window.removeEventListener("click", close);
   }, [openMenu]);
 
+  // 유통기한이 지난 재료(D+n)는 임박이 아니라서 뺀다 (전체 재료에는 회색으로 남는다)
   const soon = items
-    .filter((it) => it.dday != null && it.dday <= SOON)
+    .filter((it) => it.dday != null && it.dday >= 0 && it.dday <= SOON)
     .sort((a, b) => a.dday - b.dday);
   const shown = items
     .filter(
@@ -229,10 +231,15 @@ export default function FridgePage() {
     )
     .sort((a, b) => (a.dday ?? 1e9) - (b.dday ?? 1e9)); // 유통기한 가까운 순, 유통기한 없는 재료는 맨 뒤
 
-  // 로그인했으면 DELETE /api/ingredients/{id}/ 로 서버에서도 지운다
+  // 로그인했으면 DELETE /api/ingredients/{id}/ 로 서버에서 지우고, 아니면 이 브라우저 저장소에서 지운다
   const remove = async (id) => {
     try {
       if (isLoggedIn()) await api(`/api/ingredients/${id}/`, { method: "DELETE" });
+      else
+        saveLocal(
+          LOCAL_FRIDGE,
+          loadLocal(LOCAL_FRIDGE).filter((it) => it.id !== id),
+        );
       setItems((list) => list.filter((it) => it.id !== id));
     } catch (err) {
       alert(err.message);
@@ -246,7 +253,18 @@ export default function FridgePage() {
   const add = async (item) => {
     const category = guessCategory(item.name);
     if (!isLoggedIn()) {
-      setItems((list) => [...list, { ...item, id: Date.now(), storage, category }]);
+      // 로그아웃 상태: 서버 재료와 같은 모양으로 이 브라우저에 저장한다 (새로고침해도 남는다)
+      const local = {
+        id: Date.now(),
+        name: item.name,
+        quantity: item.quantity,
+        unit: item.unit,
+        expires_at: item.expiresAt,
+        storage,
+        category: category || "기타",
+      };
+      saveLocal(LOCAL_FRIDGE, [...loadLocal(LOCAL_FRIDGE), local]);
+      setItems((list) => [...list, fromServer(local)]);
       return true;
     }
     try {
@@ -356,7 +374,7 @@ export default function FridgePage() {
 
           <ScrollGrid $rows={3} $fixed>
             {shown.map((it) => (
-              <ItemCard key={it.id}>
+              <ItemCard key={it.id} $expired={it.dday != null && it.dday < 0}>
                 <Tag>{tagOf(it)}</Tag>
                 <div>
                   <strong>{it.name}</strong>
@@ -366,7 +384,9 @@ export default function FridgePage() {
                     {it.dday != null && (
                       <>
                         {" · "}
-                        <Warn $on={it.dday <= URGENT}>{dLabel(it.dday)}</Warn>
+                        <Warn $on={it.dday <= URGENT} $expired={it.dday < 0}>
+                          {dLabel(it.dday)}
+                        </Warn>
                       </>
                     )}
                   </span>
@@ -569,11 +589,11 @@ const SoonCard = styled(Card)`
   }
 `;
 
-// 전체 재료 카드의 D-n. D-3 이내만 빨간색, 나머지는 회색 그대로
+// 전체 재료 카드의 D-n. D-3 이내만 빨간색, 유통기한이 지난 재료(D+n)는 회색, 나머지는 그대로
 const Warn = styled.em`
-  color: ${(p) => (p.$on ? "var(--color-warning)" : "inherit")};
+  color: ${(p) => (p.$expired ? "var(--color-gray-500)" : p.$on ? "var(--color-warning)" : "inherit")};
   font-style: normal;
-  font-weight: ${(p) => (p.$on ? 700 : 400)};
+  font-weight: ${(p) => (p.$on && !p.$expired ? 700 : 400)};
 `;
 
 const DDay = styled.em`
@@ -673,6 +693,7 @@ const ItemCard = styled(Card)`
 
   strong {
     display: block;
+    color: ${(p) => (p.$expired ? "var(--color-gray-500)" : "inherit")}; /* 유통기한이 지난 재료는 이름도 회색 */
     font-size: 24px;
     letter-spacing: -0.6px;
   }

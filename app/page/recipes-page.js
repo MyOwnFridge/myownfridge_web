@@ -10,23 +10,10 @@ import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
 import { api, isLoggedIn } from "@/lib/api";
 
-// 로그인하지 않았을 때 보여 주는 예시 데이터 (레시피 API는 로그인해야 읽을 수 있다)
-const SAMPLE = Array.from({ length: 18 }, (_, i) => ({
-  id: i + 1,
-  name: "김치찌개",
-  need: "김치, 돼지고기",
-  tags: "#한식 #김치 #쉬움",
-  category: "한식",
-  level: "쉬움",
-  likes: "999+",
-  views: 32,
-  image: "/images/recipe-kimchi-stew.png",
-}));
-
 const LEVEL_ORDER = { 쉬움: 0, 보통: 1, 어려움: 2 }; // 쉬운 레시피부터 보여 준다
 
-// 서버 레시피 → 카드 모양
-const fromServer = (r) => ({
+// 서버 레시피 → 카드 모양. 로그인하지 않았으면 찜은 서버에 없어서 favorite이 undefined (찜은 브라우저에 저장)
+const fromServer = (r, loggedIn) => ({
   id: r.id,
   name: r.title,
   need: r.ingredients.map((i) => i.name).join(", "),
@@ -37,7 +24,7 @@ const fromServer = (r) => ({
   views: r.view_count,
   image: r.image_url || "/images/recipe-kimchi-stew.png",
   remote: !!r.image_url,
-  favorite: r.is_favorite, // 예시 레시피에는 이 값이 없다 (undefined)
+  favorite: loggedIn ? r.is_favorite : undefined,
 });
 
 // 레시피는 60개뿐이라 한 번에 다 받아 화면에서 나누고 정렬한다 (한 쪽 최대 50개라 쪽을 넘기며 받음)
@@ -85,18 +72,18 @@ function RecipesContent({ initialQuery, expiring }) {
   const [status, setStatus] = useState("레시피를 불러오는 중이에요…");
   const [busy, setBusy] = useState([]); // 찜 저장 중인 레시피 id. 끝날 때까지 다시 누를 수 없다
 
-  // 로그인했으면 서버 레시피를, 아니면 예시를 보여 준다 (로그인·로그아웃하면 다시 읽음)
+  // 서버 레시피를 보여 준다. 로그인하지 않아도 읽을 수 있다 (로그인·로그아웃하면 다시 읽음)
   useEffect(() => {
     let latest = 0; // 늦게 도착한 옛 응답(예: 로그아웃 전 요청)은 버린다
     const load = () => {
       const mine = ++latest;
-      if (!isLoggedIn()) return setRecipes(SAMPLE);
+      const loggedIn = isLoggedIn();
       setRecipes([]);
       setStatus("레시피를 불러오는 중이에요…"); // 렌더 서버가 잠들어 있으면 첫 응답이 30초~1분 걸린다
-      fetchAllRecipes(expiring)
+      fetchAllRecipes(expiring && loggedIn) // 임박 재료 추천은 로그인해야 받을 수 있다
         .then((list) => {
           if (mine !== latest) return;
-          setRecipes(list.map(fromServer));
+          setRecipes(list.map((r) => fromServer(r, loggedIn)));
           setStatus(expiring ? "임박 재료로 만들 수 있는 레시피가 없어요." : "레시피가 없어요.");
         })
         .catch((err) => mine === latest && setStatus(err.message));
@@ -106,7 +93,7 @@ function RecipesContent({ initialQuery, expiring }) {
     return () => window.removeEventListener("auth", load);
   }, [expiring]);
 
-  // 로그인하지 않았을 때(예시 레시피)의 찜은 브라우저(localStorage)에 "pinnedRecipes"로 저장한다
+  // 로그인하지 않았을 때의 찜은 브라우저(localStorage)에 "pinnedRecipes"로 저장한다 (새로고침해도 남는다)
   useEffect(() => {
     // 저장된 값은 화면이 처음 그려진 뒤에 읽는다 (서버가 만든 화면과 맞추려고)
     // eslint-disable-next-line react-hooks/set-state-in-effect

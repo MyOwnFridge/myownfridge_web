@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 
 // 로그인 창(app/login)과 회원가입 창(app/signup)이 같이 쓰는 창 틀.
 // 브라우저 기본 <dialog>를 써서 화면 가운데에 고정되고, 뒤 화면은 눌리지 않지만 스크롤은 된다
-export default function AuthDialog({ open, onClose, labelledBy, children }) {
+export default function AuthDialog({ open, onClose, labelledBy, top, children }) {
   const ref = useRef(null);
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export default function AuthDialog({ open, onClose, labelledBy, children }) {
   return (
     // Esc를 눌러 닫혀도 부모 상태(open)를 같이 끈다
     // 창을 바꿀 때 코드로 닫은 경우(open이 이미 false)는 다시 알리지 않는다
-    <Dialog ref={ref} onClose={() => open && onClose()} aria-labelledby={labelledBy}>
+    <Dialog ref={ref} onClose={() => open && onClose()} aria-labelledby={labelledBy} $top={top}>
       <CloseButton type="button" onClick={onClose} aria-label="닫기">
         <CloseIcon />
       </CloseButton>
@@ -85,7 +85,7 @@ const Dialog = styled.dialog`
   width: 729px;
   height: 846px;
   margin: auto;
-  padding: 89px 55px 0 54px;
+  padding: ${(p) => p.$top ?? 89}px 55px 0 54px; /* 제목이 시작하는 높이. 창마다 피그마가 달라서 바꿀 수 있다 */
   border: none;
   border-radius: 10px;
   background: #fff;
