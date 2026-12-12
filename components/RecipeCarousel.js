@@ -27,6 +27,8 @@ const SIDE = 4; // 가운데 사진 양옆으로 몇 장씩 그릴지 (화면 �
 
 export default function RecipeCarousel() {
   const [recipes, setRecipes] = useState(SAMPLE);
+  // 로그인했는데 추천이 없어 예시 사진을 보여 주는 중인지 (진짜 추천으로 착각하지 않게 안내한다)
+  const [noPicks, setNoPicks] = useState(false);
 
   // 로그인했으면 GET /api/recommendations/ 로 내 냉장고 재료와 많이 겹치는 레시피를 받는다
   // (설문을 했으면 내 난이도 이하만 온다). 냉장고가 비어 추천이 없으면 예시를 그대로 둔다
@@ -34,6 +36,7 @@ export default function RecipeCarousel() {
     let latest = 0; // 늦게 도착한 옛 응답은 버린다
     const load = () => {
       const mine = ++latest;
+      setNoPicks(false);
       if (!isLoggedIn()) return setRecipes(SAMPLE);
       api("/api/recommendations/")
         .then((data) => {
@@ -45,6 +48,7 @@ export default function RecipeCarousel() {
             remote: !!r.image_url,
           }));
           setRecipes(list.length ? list : SAMPLE);
+          setNoPicks(!list.length);
         })
         .catch(() => mine === latest && setRecipes(SAMPLE)); // 메인 화면이라 오류 창 없이 예시를 보여 준다
     };
@@ -97,10 +101,14 @@ export default function RecipeCarousel() {
         <span aria-live="polite">
           {wrap(pos) + 1} / {n}
         </span>
+
         <Arrow type="button" onClick={() => setPos(pos + 1)} aria-label="다음 요리" $flip>
           <Image src="/icons/arrow.svg" alt="" width={24} height={28} />
         </Arrow>
       </Controls>
+      {noPicks && (
+        <Notice>냉장고에 재료를 넣으면 맞춤 추천이 나와요. 지금은 예시 사진이에요.</Notice>
+      )}
     </div>
   );
 }
@@ -159,6 +167,12 @@ const Controls = styled.div`
   margin-top: -16px;
   font-size: 24px;
   letter-spacing: -0.6px;
+`;
+
+const Notice = styled.p`
+  margin-top: 12px;
+  text-align: center;
+  color: var(--color-gray-500);
 `;
 
 const Arrow = styled.button`

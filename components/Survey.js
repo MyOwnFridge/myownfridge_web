@@ -4,28 +4,28 @@ import styled from "@emotion/styled";
 import { useEffect, useState } from "react";
 import { api, isLoggedIn } from "@/lib/api";
 
-// 보기는 위에서부터 0~3점 (서버 설문 experience·knife·time 값). 2·3번 문구는 백엔드 Survey 모델의 보기를 옮겼다
+// 보기는 위에서부터 0~3점 (서버 설문 experience·knife·time 값). 질문·보기 문구는 처음 정한 원문(백엔드 Survey 모델)을 그대로 쓴다
 const STEPS = [
   {
-    question: "요리 실력은 어느 정도인가요?",
+    question: "요리를 얼마나 해봤나요?",
     options: [
-      { title: "완전 초보", desc: "라면,계란후라이 정도" },
-      { title: "기본은 해요", desc: "볶음밥, 찌개 몇 가지" },
-      { title: "꽤 잘해요", desc: "레시피 보면 대부분 가능" },
-      { title: "자신 있어요", desc: "레시피 없이도 가능" },
+      { title: "완전 처음이에요", desc: "" },
+      { title: "요리를 해본 경험을 한 손으로 표시할 수 있어요", desc: "" },
+      { title: "그래도 음식좀 한다는 소리 들어봤어요", desc: "" },
+      { title: "완전 요리사에요", desc: "" },
     ],
   },
   {
     question: "재료들을 손질할 줄 아나요?",
     options: [
       { title: "완전 처음이에요", desc: "" },
-      { title: "가위 정도는 써요", desc: "" },
-      { title: "칼질 좀 해요", desc: "" },
+      { title: "가위정도는 쓸 줄 알아요", desc: "" },
+      { title: "칼질 좀 잘한다는 소리 들어봤어요", desc: "" },
       { title: "완전 사무라이에요", desc: "" },
     ],
   },
   {
-    question: "조리 시간은 어느 정도 생각하나요?",
+    question: "어느정도의 조리시간을 생각하고 있나요?",
     options: [
       { title: "20분 이하", desc: "" },
       { title: "30분 이하", desc: "" },
@@ -45,10 +45,13 @@ export default function Survey() {
 
   // 이미 설문했으면 GET /api/survey/ 로 지난 답을 받아 골라 둔다 (아직 안 했으면 서버가 404)
   useEffect(() => {
+    let latest = 0; // 계정을 빠르게 바꿨을 때 늦게 온 이전 계정 답은 버린다
     const load = () => {
-      if (!isLoggedIn()) return setAnswers(STEPS.map(() => null));
+      const mine = ++latest;
+      setAnswers(STEPS.map(() => null));
+      if (!isLoggedIn()) return;
       api("/api/survey/")
-        .then((s) => setAnswers([s.experience, s.knife, s.time]))
+        .then((s) => mine === latest && setAnswers([s.experience, s.knife, s.time]))
         .catch(() => {}); // 404(설문 전)나 연결 실패면 빈 설문 그대로
     };
     load();
