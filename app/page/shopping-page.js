@@ -8,11 +8,13 @@ import { useEffect, useRef, useState } from "react";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
 import { api, isLoggedIn } from "@/lib/api";
+import { LOCAL_FRIDGE, LOCAL_SHOPPING, loadLocal, saveLocal } from "@/lib/local";
 
-// 재료 사진 (목록에 없는 재료는 양파 사진). 로그인하지 않았을 때는 이 재료들을 예시로 보여 준다
+// 재료 사진 (사진이 없는 재료는 사진 없이 빈칸으로 둔다)
 const INGREDIENTS = [
   { name: "양파", image: "/images/onion.png" },
   { name: "계란", image: "/images/ingredients/egg.png" },
+  { name: "달걀", image: "/images/ingredients/egg.png" }, // 서버는 계란을 달걀로 저장한다
   { name: "오이", image: "/images/ingredients/cucumber.png" },
   { name: "대파", image: "/images/ingredients/green-onion.png" },
   { name: "감자", image: "/images/ingredients/potato.png" },
@@ -22,17 +24,25 @@ const INGREDIENTS = [
   { name: "마늘", image: "/images/ingredients/garlic.png" },
   { name: "버섯", image: "/images/ingredients/mushroom.png" },
 ].map((i) => ({ ...i, tags: "#한식 #김치 #쉬움", recipe: "김치찌개" }));
-const imageOf = (name) => INGREDIENTS.find((i) => i.name === name)?.image ?? "/images/onion.png";
-const LACKING = ["양파", "계란", "오이"]; // 내 레시피 중 부족한 재료
-const FIRST_CART = { 양파: 2, 계란: 2, 오이: 2 }; // { 재료 이름: 개수 }
-const SAMPLE = INGREDIENTS.map((i, n) => ({
-  id: n + 1,
-  name: i.name,
-  tags: i.tags,
-  recipe: i.recipe,
-  quantity: FIRST_CART[i.name] ?? 1,
-  checked: i.name in FIRST_CART, // 담았는지
-}));
+const imageOf = (name) => INGREDIENTS.find((i) => i.name === name)?.image;
+
+// 재료 사진. 사진이 없는 재료(물·소금 등)는 같은 크기의 빈칸이라 다른 줄과 글자가 나란히 선다
+function IngredientImage({ name }) {
+  const src = imageOf(name);
+  return src ? <Image src={src} alt="" width={110} height={110} /> : <NoImage aria-hidden />;
+}
+
+const NoImage = styled.span`
+  flex-shrink: 0;
+  width: 110px;
+  height: 110px;
+`;
+// 이 재료를 쓰는 찜 레시피 이름들 (최대 3개)
+const recipeTitles = (recipes) =>
+  recipes
+    .slice(0, 3)
+    .map((r) => r.title)
+    .join(", ") || "없음";
 
 // 서버 장보기 항목 → 화면 모양. recipes는 이 재료를 쓰는 내 찜 레시피(최대 3개)
 const fromServer = (it) => ({
@@ -68,37 +78,45 @@ const recipeFromServer = (r) => ({
 });
 const PER_PAGE = 4;
 
-// 저장한 레시피 창의 카드. 레시피 찾기에서 찜한 id마다 같은 예시를 보여 준다
-const sampleRecipe = (id) => ({
-  id,
-  name: "김치찌개",
-  need: "김치, 돼지고기",
-  tags: "#한식 #김치 #쉬움",
-  likes: "999+",
-  views: 32,
-  image: "/images/recipe-kimchi-stew.png",
-});
-
 export default function ShoppingPage() {
   const [query, setQuery] = useState("");
-  const [items, setItems] = useState(SAMPLE);
-  const [lacking, setLacking] = useState(LACKING);
+  const [items, setItems] = useState([]);
+  const [lacking, setLacking] = useState([]);
+  const [lackingRecipes, setLackingRecipes] = useState({}); // 로그아웃 상태: { 재료 이름: "활용 가능한 레시피들" }
   const [recipesOpen, setRecipesOpen] = useState(false);
   const [busy, setBusy] = useState([]); // 서버에 저장 중인 항목 id·재료 이름 (끝날 때까지 다시 누를 수 없다)
 
   // 로그인했으면 GET /api/shopping-items/ 로 내 장보기 목록을,
   // GET /api/shopping-items/suggestions/ 로 찜한 레시피 재료 중 냉장고에 없는 재료를 받는다 (이슈 #13)
-  // 로그인하지 않았으면 예시를 보여 준다 (바꿔도 저장되지 않음)
+  // 로그인하지 않았으면 이 브라우저에 저장한 장보기 목록을 보여 주고, 부족한 재료는
+  // 브라우저에 저장한 찜 레시피 번호와 냉장고 재료 이름을 GET /api/missing-ingredients/ 로 보내 받는다
   useEffect(() => {
     let latest = 0; // 늦게 도착한 옛 응답은 버린다
     const load = () => {
       const mine = ++latest;
-      if (!isLoggedIn()) {
-        setItems(SAMPLE);
-        return setLacking(LACKING);
-      }
       setItems([]);
       setLacking([]);
+      if (!isLoggedIn()) {
+        setItems(loadLocal(LOCAL_SHOPPING));
+        const ids = JSON.parse(localStorage.getItem("pinnedRecipes") ?? "[]");
+        const today = new Date().toISOString().slice(0, 10);
+        // 유통기한이 지난 재료는 냉장고에 없는 것으로 본다 (서버 규칙과 같다)
+        const have = loadLocal(LOCAL_FRIDGE)
+          .filter((it) => !it.expires_at || it.expires_at >= today)
+          .map((it) => it.name);
+        if (ids.length === 0) return;
+        const params = new URLSearchParams({ recipes: ids.join(","), have: have.join(",") });
+        api(`/api/missing-ingredients/?${params}`)
+          .then((rows) => {
+            if (mine !== latest) return;
+            setLacking(rows.map((s) => s.name));
+            setLackingRecipes(
+              Object.fromEntries(rows.map((s) => [s.name, recipeTitles(s.recipes)])),
+            );
+          })
+          .catch((err) => mine === latest && alert(err.message));
+        return;
+      }
       Promise.all([api("/api/shopping-items/"), api("/api/shopping-items/suggestions/")])
         .then(([list, suggestions]) => {
           if (mine !== latest) return;
@@ -123,7 +141,9 @@ export default function ShoppingPage() {
             await api(`/api/shopping-items/${item.id}/`, { method: "PATCH", body: fields }),
           )
         : { ...item, ...fields };
-      setItems((list) => list.map((x) => (x.id === item.id ? next : x)));
+      const list = items.map((x) => (x.id === item.id ? next : x));
+      setItems(list);
+      if (!item.saved) saveLocal(LOCAL_SHOPPING, list); // 로그아웃 상태의 목록은 이 브라우저에 저장한다
     } catch (err) {
       alert(err.message);
     } finally {
@@ -154,6 +174,20 @@ export default function ShoppingPage() {
       } finally {
         setBusy((b) => b.filter((x) => x !== name));
       }
+    }
+    if (!isLoggedIn() && !items.some((i) => i.name === name)) {
+      const local = {
+        id: items.reduce((max, i) => Math.max(max, i.id), 0) + 1, // 이 브라우저에서만 쓰는 번호
+        name,
+        recipe: lackingRecipes[name] ?? "없음",
+        quantity: 1,
+        unit: "",
+        checked: false,
+        saved: false,
+      };
+      const list = [...items, local];
+      setItems(list);
+      saveLocal(LOCAL_SHOPPING, list);
     }
     setQuery(name);
   };
@@ -215,7 +249,7 @@ export default function ShoppingPage() {
             <List>
               {shown.map((i) => (
                 <Row key={i.id}>
-                  <Image src={imageOf(i.name)} alt="" width={110} height={110} />
+                  <IngredientImage name={i.name} />
                   <div>
                     <p>
                       <strong>{i.name}</strong>
@@ -242,7 +276,7 @@ export default function ShoppingPage() {
             <ul>
               {picked.map((i) => (
                 <li key={i.id}>
-                  <Image src={imageOf(i.name)} alt="" width={110} height={110} />
+                  <IngredientImage name={i.name} />
                   <div>
                     <strong>{i.name}</strong>
                     <span>
@@ -273,10 +307,11 @@ export default function ShoppingPage() {
 
 // 피그마 Shopping-recipe: "레시피 보기"를 누르면 뜨는 저장한 레시피 창
 // 열 때마다 새로 만들어지므로 찜 목록을 그때 다시 읽는다
-// 로그인했으면 GET /api/favorites/ (서버 찜), 아니면 localStorage "pinnedRecipes" (예시)
+// 로그인했으면 GET /api/favorites/ (서버 찜), 아니면 localStorage "pinnedRecipes"의 번호로 GET /api/recipes/{id}/
 function RecipeDialog({ onClose }) {
   const ref = useRef(null);
-  const [pinned, setPinned] = useState([]);
+  const [pinned, setPinned] = useState([]); // 로그아웃 상태: 이 브라우저에서 찜한 레시피 번호
+  const [localRecipes, setLocalRecipes] = useState([]); // 로그아웃 상태: 그 번호의 레시피
   const [favorites, setFavorites] = useState(null); // 서버 찜 레시피 (로그인했을 때만)
   const [page, setPage] = useState(1);
 
@@ -288,8 +323,12 @@ function RecipeDialog({ onClose }) {
         .catch((err) => alert(err.message));
       return;
     }
+    const ids = JSON.parse(localStorage.getItem("pinnedRecipes") ?? "[]");
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPinned(JSON.parse(localStorage.getItem("pinnedRecipes") ?? "[]"));
+    setPinned(ids);
+    Promise.all(ids.map((id) => api(`/api/recipes/${id}/`).catch(() => null))).then((list) =>
+      setLocalRecipes(list.filter(Boolean).map(recipeFromServer)),
+    );
   }, []);
 
   // 서버 찜은 DELETE /api/recipes/{id}/favorite/ 로 푼다
@@ -305,10 +344,11 @@ function RecipeDialog({ onClose }) {
     }
     const next = pinned.filter((p) => p !== id);
     setPinned(next);
+    setLocalRecipes((list) => list.filter((r) => r.id !== id));
     localStorage.setItem("pinnedRecipes", JSON.stringify(next));
   };
 
-  const all = favorites ?? pinned.map(sampleRecipe);
+  const all = favorites ?? localRecipes;
   const pages = Math.max(1, Math.ceil(all.length / PER_PAGE));
   const current = Math.min(page, pages); // 찜을 풀어 페이지가 줄면 마지막 페이지로
   const saved = all.slice((current - 1) * PER_PAGE, current * PER_PAGE);

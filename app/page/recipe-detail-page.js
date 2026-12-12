@@ -9,38 +9,22 @@ import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
 import { api, isLoggedIn } from "@/lib/api";
 
-// 로그인하지 않았을 때 보여 주는 예시 (레시피 API는 로그인해야 읽을 수 있다)
-const SAMPLE = {
-  name: "계란찜",
-  level: "EASY",
-  time: "10분",
-  servings: "2인분",
-  image: "/images/recipe-egg-steamed.png",
-  ingredients: ["계란 3알", "파 한 쪽", "당근 1/3개"],
-  steps: [
-    "계란 3알을 그릇에 깨 넣고 잘 풀어 주세요",
-    "계란과 같은 양의 물을 넣고 소금을 약간 넣어요",
-    "파와 당근을 잘게 다져 넣고 섞어요",
-    "체에 한 번 걸러 뚝배기에 담아요",
-    "센 불에서 저으며 끓이다 몽글해지면 약불로 줄여요",
-    "뚜껑을 덮고 약불에서 5분 익혀요",
-    "불을 끄고 뚜껑을 덮은 채 2분 뜸을 들여요",
-    "참기름을 한 방울 두르면 완성이에요",
-  ],
-};
+// 서버 사진이 없는 레시피에 쓰는 사진
+const FALLBACK_IMAGE = "/images/recipe-egg-steamed.png";
 
 // 서버 레시피 → 화면 모양. 식약처 레시피는 조리 시간·분량이 비어 있을 수 있다
-const fromServer = (r) => ({
+// 로그인하지 않았으면 찜은 서버에 없어서 favorite이 undefined (찜은 브라우저에 저장)
+const fromServer = (r, loggedIn) => ({
   name: r.title,
   level: r.level,
   time: r.cooking_time,
   servings: r.servings,
-  image: r.image_url || SAMPLE.image,
+  image: r.image_url || FALLBACK_IMAGE,
   remote: !!r.image_url,
   ingredients: r.ingredients.map((i) => `${i.name} ${i.amount}`.trim()),
   // 식약처 조리 순서는 "1. 두부를…"처럼 번호로 시작한다. 화면이 동그라미 번호를 따로 그리므로 앞 번호는 지운다
   steps: r.steps.map((s) => s.replace(/^\d+[.)](?!\d)\s*/, "")),
-  favorite: r.is_favorite,
+  favorite: loggedIn ? r.is_favorite : undefined,
 });
 
 // 주소의 번호(useParams)를 읽는 화면은 Next.js 규칙상 <Suspense>로 감싼다
@@ -56,26 +40,27 @@ function RecipeDetail() {
   const router = useRouter();
   const id = Number(useParams().id);
   const [pinned, setPinned] = useState(false);
-  const [recipe, setRecipe] = useState(SAMPLE); // 서버에서 받는 중이면 null
+  const [recipe, setRecipe] = useState(null); // 서버에서 받는 중이면 null
   const [error, setError] = useState(""); // 불러오지 못했을 때 화면에 보여 줄 안내
   const [saving, setSaving] = useState(false); // 찜 저장 중에는 다시 누를 수 없다
   const [cooking, setCooking] = useState(false); // "요리 완성" 저장 중에는 다시 누를 수 없다
   const [done, setDone] = useState(null); // 요리를 완성했으면 { count: 지금까지 만든 요리 수 }
 
-  // 로그인했으면 GET /api/recipes/{id}/ 로 레시피를 받고, POST .../view/ 로 조회수·최근 본 기록을 남긴다
+  // GET /api/recipes/{id}/ 로 레시피를 받는다 (로그인하지 않아도 읽을 수 있다)
+  // 로그인했으면 POST .../view/ 로 조회수·최근 본 기록도 남긴다
   useEffect(() => {
     let latest = 0; // 늦게 도착한 옛 응답은 버린다
     const load = () => {
       const mine = ++latest;
       setError("");
       setDone(null); // 다른 레시피로 가거나 로그인·로그아웃하면 지난 완성 안내를 지운다
-      if (!isLoggedIn()) return setRecipe(SAMPLE);
+      const loggedIn = isLoggedIn();
       setRecipe(null);
       api(`/api/recipes/${id}/`)
         .then((r) => {
           if (mine !== latest) return;
-          setRecipe(fromServer(r));
-          api(`/api/recipes/${id}/view/`, { method: "POST" }).catch(() => {}); // 기록 실패는 화면에 알리지 않는다
+          setRecipe(fromServer(r, loggedIn));
+          if (loggedIn) api(`/api/recipes/${id}/view/`, { method: "POST" }).catch(() => {}); // 기록 실패는 화면에 알리지 않는다
         })
         .catch(
           (err) =>
