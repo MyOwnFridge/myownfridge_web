@@ -7,8 +7,9 @@ import { useParams, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
+import { api, isLoggedIn } from "@/lib/api";
 
-// 지금은 예시 데이터(어느 레시피를 눌러도 같은 내용). 백엔드 연결 시 /api/recipes/{id}/ 에서 받은 값으로 바꾼다
+// 로그인하지 않았을 때 보여 주는 예시 (레시피 API는 로그인해야 읽을 수 있다)
 const SAMPLE = {
   name: "계란찜",
   level: "EASY",
@@ -28,6 +29,20 @@ const SAMPLE = {
   ],
 };
 
+// 서버 레시피 → 화면 모양. 식약처 레시피는 조리 시간·분량이 비어 있을 수 있다
+const fromServer = (r) => ({
+  name: r.title,
+  level: r.level,
+  time: r.cooking_time,
+  servings: r.servings,
+  image: r.image_url || SAMPLE.image,
+  remote: !!r.image_url,
+  ingredients: r.ingredients.map((i) => `${i.name} ${i.amount}`.trim()),
+  // 식약처 조리 순서는 "1. 두부를…"처럼 번호로 시작한다. 화면이 동그라미 번호를 따로 그리므로 앞 번호는 지운다
+  steps: r.steps.map((s) => s.replace(/^\d+[.)](?!\d)\s*/, "")),
+  favorite: r.is_favorite,
+});
+
 // 주소의 번호(useParams)를 읽는 화면은 Next.js 규칙상 <Suspense>로 감싼다
 export default function RecipeDetailPage() {
   return (
@@ -41,21 +56,64 @@ function RecipeDetail() {
   const router = useRouter();
   const id = Number(useParams().id);
   const [pinned, setPinned] = useState(false);
+  const [recipe, setRecipe] = useState(SAMPLE); // 서버에서 받는 중이면 null
+  const [error, setError] = useState(""); // 불러오지 못했을 때 화면에 보여 줄 안내
+  const [saving, setSaving] = useState(false); // 찜 저장 중에는 다시 누를 수 없다
 
-  // 레시피 찾기 화면과 같은 저장소(localStorage "pinnedRecipes")를 쓴다
-  // TODO: 백엔드 연결 시 찜 추가·삭제 API 호출로 바꾼다 (이슈 #16)
+  // 로그인했으면 GET /api/recipes/{id}/ 로 레시피를 받고, POST .../view/ 로 조회수·최근 본 기록을 남긴다
+  useEffect(() => {
+    let latest = 0; // 늦게 도착한 옛 응답은 버린다
+    const load = () => {
+      const mine = ++latest;
+      setError("");
+      if (!isLoggedIn()) return setRecipe(SAMPLE);
+      setRecipe(null);
+      api(`/api/recipes/${id}/`)
+        .then((r) => {
+          if (mine !== latest) return;
+          setRecipe(fromServer(r));
+          api(`/api/recipes/${id}/view/`, { method: "POST" }).catch(() => {}); // 기록 실패는 화면에 알리지 않는다
+        })
+        .catch(
+          (err) =>
+            mine === latest && setError(err.status === 404 ? "없는 레시피예요." : err.message),
+        );
+    };
+    load();
+    window.addEventListener("auth", load);
+    return () => window.removeEventListener("auth", load);
+  }, [id]);
+
+  // 로그인하지 않았을 때(예시)의 찜은 레시피 찾기 화면과 같은 저장소(localStorage "pinnedRecipes")를 쓴다
   useEffect(() => {
     // 저장된 값은 화면이 처음 그려진 뒤에 읽는다 (서버가 만든 화면과 맞추려고)
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPinned(JSON.parse(localStorage.getItem("pinnedRecipes") ?? "[]").includes(id));
   }, [id]);
 
-  const togglePin = () => {
+  // 서버 레시피는 POST /api/recipes/{id}/favorite/ 로 찜, DELETE 로 찜 해제 (이슈 #16)
+  const togglePin = async () => {
+    if (recipe.favorite !== undefined) {
+      if (saving) return;
+      setSaving(true); // 저장이 끝나기 전에 또 누르면 결과가 누른 횟수와 어긋나므로 막는다
+      const on = !recipe.favorite;
+      try {
+        await api(`/api/recipes/${id}/favorite/`, { method: on ? "POST" : "DELETE" });
+        setRecipe((r) => ({ ...r, favorite: on }));
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     const list = JSON.parse(localStorage.getItem("pinnedRecipes") ?? "[]");
     const next = list.includes(id) ? list.filter((p) => p !== id) : [...list, id];
     localStorage.setItem("pinnedRecipes", JSON.stringify(next));
     setPinned(!pinned);
   };
+
+  const isPinned = recipe?.favorite ?? pinned;
 
   return (
     <>
@@ -85,75 +143,86 @@ function RecipeDetail() {
             </Search>
           </TopRow>
 
-          <Ingredients>
-            <h2>재료</h2>
-            <ul>
-              {SAMPLE.ingredients.map((it) => (
-                <li key={it}>
-                  <Image src="/icons/dot.svg" alt="" width={6} height={6} />
-                  {it}
-                </li>
-              ))}
-            </ul>
-          </Ingredients>
+          {!recipe && <Notice role="status">{error || "레시피를 불러오는 중이에요…"}</Notice>}
+          {recipe && (
+            <>
+              <Ingredients>
+                <h2>재료</h2>
+                <ul>
+                  {recipe.ingredients.map((it, i) => (
+                    <li key={i}>
+                      <Image src="/icons/dot.svg" alt="" width={6} height={6} />
+                      {it}
+                    </li>
+                  ))}
+                </ul>
+              </Ingredients>
 
-          <Recipe>
-            <Cover>
-              <Image
-                src={SAMPLE.image}
-                alt={SAMPLE.name}
-                fill
-                sizes="428px"
-                style={{ objectFit: "cover" }}
-                priority
-              />
-              <Shade />
-              <Caption>
-                <strong>{SAMPLE.name}</strong>
-                <span>{SAMPLE.level}</span>
-              </Caption>
-              <PinButton
-                type="button"
-                aria-label={pinned ? "찜 해제" : "찜하기"}
-                aria-pressed={pinned}
-                onClick={togglePin}
-              >
-                <Image
-                  src={pinned ? "/icons/pin-on.svg" : "/icons/pin-white.svg"}
-                  alt=""
-                  width={50}
-                  height={50}
-                />
-              </PinButton>
-            </Cover>
+              <Recipe>
+                <Cover>
+                  <Image
+                    src={recipe.image}
+                    alt={recipe.name}
+                    unoptimized={recipe.remote} // 서버 사진은 식약처 주소라 그대로 띄운다
+                    fill
+                    sizes="428px"
+                    style={{ objectFit: "cover" }}
+                    priority
+                  />
+                  <Shade />
+                  <Caption>
+                    <strong>{recipe.name}</strong>
+                    <span>{recipe.level}</span>
+                  </Caption>
+                  <PinButton
+                    type="button"
+                    aria-label={isPinned ? "찜 해제" : "찜하기"}
+                    aria-pressed={isPinned}
+                    disabled={saving}
+                    onClick={togglePin}
+                  >
+                    <Image
+                      src={isPinned ? "/icons/pin-on.svg" : "/icons/pin-white.svg"}
+                      alt=""
+                      width={50}
+                      height={50}
+                    />
+                  </PinButton>
+                </Cover>
 
-            <Steps>
-              <h2>레시피</h2>
-              <Meta>
-                <span>
-                  <Image src="/icons/clock.svg" alt="" width={34} height={34} />
-                  {SAMPLE.time}
-                </span>
-                <span>
-                  <PeopleIcon>
-                    <Image src="/icons/people.svg" alt="" width={28} height={28} />
-                  </PeopleIcon>
-                  {SAMPLE.servings}
-                </span>
-              </Meta>
-              <ol>
-                {SAMPLE.steps.map((text, i) => (
-                  <li key={text}>
-                    <Num>
-                      <Image src="/icons/step-circle.svg" alt="" width={30} height={30} />
-                      <span>{i + 1}</span>
-                    </Num>
-                    {text}
-                  </li>
-                ))}
-              </ol>
-            </Steps>
-          </Recipe>
+                <Steps>
+                  <h2>레시피</h2>
+                  <Meta>
+                    {recipe.time && (
+                      <span>
+                        <Image src="/icons/clock.svg" alt="" width={34} height={34} />
+                        {recipe.time}
+                      </span>
+                    )}
+                    {recipe.servings && (
+                      <span>
+                        <PeopleIcon>
+                          <Image src="/icons/people.svg" alt="" width={28} height={28} />
+                        </PeopleIcon>
+                        {recipe.servings}
+                      </span>
+                    )}
+                  </Meta>
+                  <ol>
+                    {recipe.steps.map((text, i) => (
+                      <li key={i}>
+                        <Num>
+                          <Image src="/icons/step-circle.svg" alt="" width={30} height={30} />
+                          <span>{i + 1}</span>
+                        </Num>
+                        {text}
+                      </li>
+                    ))}
+                  </ol>
+                </Steps>
+              </Recipe>
+            </>
+          )}
         </Page>
       </main>
       <Footer />
@@ -264,6 +333,13 @@ const Search = styled.form`
     color: #828282;
     font-weight: 300;
   }
+`;
+
+const Notice = styled.p`
+  padding: 120px 0;
+  text-align: center;
+  font-size: 20px;
+  color: var(--color-gray-500);
 `;
 
 const Ingredients = styled.section`
