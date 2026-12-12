@@ -109,6 +109,20 @@ export default function MyPage() {
     setPinned(JSON.parse(localStorage.getItem("pinnedRecipes") ?? "[]"));
   }, []);
 
+  const [busy, setBusy] = useState([]); // 서버에 저장 중인 버튼 ("pin-3", "vote-3"). 끝날 때까지 다시 누를 수 없다
+  // 저장이 끝나기 전에 또 누르면 같은 찜이 두 번 들어가거나 좋아요 취소가 다시 켜지므로 막는다
+  const once = async (key, work) => {
+    if (busy.includes(key)) return;
+    setBusy((b) => [...b, key]);
+    try {
+      await work();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setBusy((b) => b.filter((k) => k !== key));
+    }
+  };
+
   const isPinned = (id) => (favorites ? favorites.some((f) => f.id === id) : pinned.includes(id));
 
   // 서버 찜은 POST·DELETE /api/recipes/{id}/favorite/ (이슈 #16)
@@ -120,12 +134,10 @@ export default function MyPage() {
       return;
     }
     const on = !isPinned(r.id);
-    try {
+    once(`pin-${r.id}`, async () => {
       await api(`/api/recipes/${r.id}/favorite/`, { method: on ? "POST" : "DELETE" });
-      setFavorites(on ? [r, ...favorites] : favorites.filter((f) => f.id !== r.id));
-    } catch (err) {
-      alert(err.message);
-    }
+      setFavorites((list) => (on ? [r, ...list] : list.filter((f) => f.id !== r.id)));
+    });
   };
 
   // 좋아요(1)·싫어요(-1). 같은 걸 한 번 더 누르면 취소
@@ -134,22 +146,22 @@ export default function MyPage() {
   const vote = async (r, value) => {
     const next = reactionOf(r) === value ? null : value;
     if (!recent) return setVotes({ ...votes, [r.id]: next });
-    try {
+    once(`vote-${r.id}`, async () => {
       const path = `/api/recipes/${r.id}/reaction/`;
       await (next
         ? api(path, { method: "PUT", body: { value } })
         : api(path, { method: "DELETE" }));
-      setRecent(recent.map((x) => (x.id === r.id ? { ...x, reaction: next } : x)));
-    } catch (err) {
-      alert(err.message);
-    }
+      setRecent((list) => list.map((x) => (x.id === r.id ? { ...x, reaction: next } : x)));
+    });
   };
 
   // 오른쪽 계정 메뉴. 계정 정보 변경·연동된 소셜 계정은 화면이 아직 없다
   const accountAction = async (menu) => {
-    if (menu === "로그아웃" && isLoggedIn()) {
+    if ((menu === "로그아웃" || menu === "회원탈퇴") && !isLoggedIn()) {
+      alert("로그인이 필요해요. 오른쪽 위 프로필 아이콘을 눌러 로그인해 주세요.");
+    } else if (menu === "로그아웃") {
       if (confirm("로그아웃할까요?")) logout();
-    } else if (menu === "회원탈퇴" && isLoggedIn()) {
+    } else if (menu === "회원탈퇴") {
       // shortcut: 브라우저 기본 입력창이라 비밀번호가 가려지지 않는다. 탈퇴 화면 시안이 나오면 바꾼다
       const password = prompt(
         "탈퇴하려면 비밀번호를 입력해 주세요. 내 재료·찜 기록이 모두 지워져요.",
@@ -175,6 +187,7 @@ export default function MyPage() {
       type="button"
       aria-label={isPinned(r.id) ? "찜 해제" : "찜하기"}
       aria-pressed={isPinned(r.id)}
+      disabled={busy.includes(`pin-${r.id}`)}
       onClick={() => togglePin(r)}
     >
       <Image
@@ -312,6 +325,7 @@ export default function MyPage() {
                       type="button"
                       aria-label="좋아요"
                       aria-pressed={reactionOf(r) === 1}
+                      disabled={busy.includes(`vote-${r.id}`)}
                       onClick={() => vote(r, 1)}
                       style={{ right: 116 }}
                     >
@@ -326,6 +340,7 @@ export default function MyPage() {
                       type="button"
                       aria-label="싫어요"
                       aria-pressed={reactionOf(r) === -1}
+                      disabled={busy.includes(`vote-${r.id}`)}
                       onClick={() => vote(r, -1)}
                       style={{ right: 55 }}
                     >
@@ -339,6 +354,12 @@ export default function MyPage() {
                     <Dots aria-hidden />
                   </Row>
                 ))}
+                {recent?.length === 0 && (
+                  <Empty>
+                    최근 본 레시피가 없어요. <Link href="/recipes">레시피 찾기</Link>에서 레시피를
+                    열어 보세요.
+                  </Empty>
+                )}
               </Recent>
             )}
           </Left>
@@ -349,8 +370,8 @@ export default function MyPage() {
               <span>{expiring.length}</span>
             </SideTitle>
             <Expiring>
-              {expiring.map((e) => (
-                <li key={e.name}>
+              {expiring.map((e, i) => (
+                <li key={`${e.name}-${i}`}>
                   {e.name}
                   <DDay>D-{e.dday}</DDay>
                 </li>
