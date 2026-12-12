@@ -35,6 +35,9 @@ const STEPS = [
   },
 ];
 
+// 헤더의 로그인 아이콘을 눌러 로그인 창을 연다 (로그인 창은 헤더가 들고 있다)
+const openLogin = () => document.querySelector('header button[aria-label="로그인"]')?.click();
+
 export default function Survey() {
   const [step, setStep] = useState(0);
   // 단계마다 고른 선택지 번호 (안 골랐으면 null)
@@ -141,10 +144,7 @@ export default function Survey() {
       {/* 로그인하지 않았으면 설문을 흐리게 가리고 초록 버튼으로 안내한다. 누르면 로그인 창이 열린다 */}
       {loggedIn === false && (
         <Gate>
-          <GateButton
-            type="button"
-            onClick={() => window.dispatchEvent(new Event("login-required"))}
-          >
+          <GateButton type="button" onClick={openLogin}>
             로그인 후 이용해주세요!
           </GateButton>
         </Gate>
