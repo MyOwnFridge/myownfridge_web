@@ -4,8 +4,10 @@ import styled from "@emotion/styled";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import AuthDialog, { PasswordInput, Submit } from "@/components/AuthDialog";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
+import { ErrorText } from "@/app/login/LoginModal";
 import { api, isLoggedIn, logout } from "@/lib/api";
 
 // 로그인하지 않았을 때 보여 주는 예시 데이터
@@ -67,7 +69,8 @@ async function fetchAllFavorites() {
 }
 
 const TABS = ["저장한 레시피", "최근 본 레시피"];
-const ACCOUNT_MENU = ["계정 정보 변경", "연동된 소셜 계정", "로그아웃", "회원탈퇴"];
+// 소셜 로그인은 발표 전에는 하지 않기로 해서 "연동된 소셜 계정" 메뉴는 뺐다
+const ACCOUNT_MENU = ["계정 정보 변경", "로그아웃", "회원탈퇴"];
 const PER_PAGE = 4;
 
 export default function MyPage() {
@@ -137,6 +140,8 @@ export default function MyPage() {
 
   // 서버 찜은 POST·DELETE /api/recipes/{id}/favorite/ (이슈 #16)
   const togglePin = async (r) => {
+    // 로그인했는데 처음 불러오기가 실패했으면 이 브라우저에 대신 저장하지 않는다
+    if (isLoggedIn() && !favorites) return alert(NOT_LOADED);
     if (!favorites) {
       const next = pinned.includes(r.id) ? pinned.filter((p) => p !== r.id) : [...pinned, r.id];
       setPinned(next);
@@ -155,6 +160,7 @@ export default function MyPage() {
   const reactionOf = (r) => (recent ? r.reaction : votes[r.id]);
   const vote = async (r, value) => {
     const next = reactionOf(r) === value ? null : value;
+    if (isLoggedIn() && !recent) return alert(NOT_LOADED);
     if (!recent) return setVotes({ ...votes, [r.id]: next });
     once(`vote-${r.id}`, async () => {
       const path = `/api/recipes/${r.id}/reaction/`;
@@ -171,6 +177,7 @@ export default function MyPage() {
     // shortcut: 브라우저 기본 입력창을 쓴다. 프로필 수정 화면 시안이 나오면 바꾼다
     const nickname = prompt("닉네임 (20자까지)", me.nickname);
     if (nickname === null) return; // 취소
+    if (!nickname.trim()) return alert("닉네임을 입력해 주세요."); // 비우면 이름 자리가 빈다
     const bio = prompt("한 줄 소개 (100자까지)", me.bio);
     if (bio === null) return;
     try {
@@ -185,27 +192,17 @@ export default function MyPage() {
     }
   };
 
-  // 오른쪽 계정 메뉴. 계정 정보 변경(비밀번호)·연동된 소셜 계정은 서버 API가 아직 없다
-  const accountAction = async (menu) => {
-    if (menu === "계정 정보 변경" || menu === "연동된 소셜 계정") {
-      alert("아직 준비 중인 기능이에요.");
-    } else if ((menu === "로그아웃" || menu === "회원탈퇴") && !isLoggedIn()) {
+  // 비밀번호를 받는 창 ("change" 비밀번호 변경, "delete" 회원탈퇴, null 닫힘)
+  const [passwordMode, setPasswordMode] = useState(null);
+
+  // 오른쪽 계정 메뉴
+  const accountAction = (menu) => {
+    if (!isLoggedIn()) {
       alert("로그인이 필요해요. 오른쪽 위 프로필 아이콘을 눌러 로그인해 주세요.");
     } else if (menu === "로그아웃") {
       if (confirm("로그아웃할까요?")) logout();
-    } else if (menu === "회원탈퇴") {
-      // shortcut: 브라우저 기본 입력창이라 비밀번호가 가려지지 않는다. 탈퇴 화면 시안이 나오면 바꾼다
-      const password = prompt(
-        "탈퇴하려면 비밀번호를 입력해 주세요. 내 재료·찜 기록이 모두 지워져요.",
-      );
-      if (!password) return;
-      try {
-        await api("/api/me/", { method: "DELETE", body: { password } }); // 비밀번호가 틀리면 400
-        logout();
-        alert("탈퇴했어요.");
-      } catch (err) {
-        alert(err.message);
-      }
+    } else {
+      setPasswordMode(menu === "회원탈퇴" ? "delete" : "change");
     }
   };
 
@@ -425,10 +422,96 @@ export default function MyPage() {
           </Side>
         </Body>
       </main>
+      <PasswordDialog mode={passwordMode} onClose={() => setPasswordMode(null)} />
       <Footer />
     </>
   );
 }
+
+const NOT_LOADED = "내 정보를 아직 불러오지 못했어요. 새로고침해 주세요.";
+
+// 비밀번호 변경·회원탈퇴 창. 로그인 창과 같은 틀(AuthDialog)이라 입력한 비밀번호가 가려진다
+function PasswordDialog({ mode, onClose }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const close = () => {
+    setError(""); // 다시 열면 지난 안내가 남지 않게
+    onClose();
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const { password, next, again } = form.elements;
+    if (mode === "change" && next.value !== again.value) {
+      return setError("새 비밀번호가 서로 달라요.");
+    }
+    setBusy(true);
+    try {
+      if (mode === "change") {
+        // POST /api/me/password/ → 204. 지금 비밀번호가 틀리거나 새 비밀번호가 규칙에 안 맞으면 400 안내
+        await api("/api/me/password/", {
+          method: "POST",
+          body: { old_password: password.value, new_password: next.value },
+        });
+        alert("비밀번호를 바꿨어요.");
+      } else {
+        // DELETE /api/me/ → 204. 비밀번호가 틀리면 400. 내 재료·찜 기록도 같이 지워진다
+        await api("/api/me/", { method: "DELETE", body: { password: password.value } });
+        logout();
+        alert("탈퇴했어요.");
+      }
+      form.reset();
+      close();
+    } catch (err) {
+      setError(err.message); // 1분에 5번 넘게 틀리면 서버가 429로 막는다
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changing = mode === "change";
+  return (
+    <AuthDialog open={!!mode} onClose={close} labelledBy="password-title">
+      <h2 id="password-title">{changing ? "비밀번호 변경" : "회원탈퇴"}</h2>
+      <DialogText>
+        {changing
+          ? "지금 비밀번호와 새 비밀번호를 입력해 주세요."
+          : "탈퇴하면 내 재료·찜·기록이 모두 지워지고 되돌릴 수 없어요."}
+      </DialogText>
+      <PasswordForm onSubmit={submit}>
+        <label htmlFor="pw-now">{changing ? "지금 비밀번호" : "비밀번호"}</label>
+        <PasswordInput id="pw-now" name="password" autoComplete="current-password" />
+        {changing && (
+          <>
+            <label htmlFor="pw-next">새 비밀번호</label>
+            <PasswordInput id="pw-next" name="next" autoComplete="new-password" />
+            <label htmlFor="pw-again">새 비밀번호 확인</label>
+            <PasswordInput id="pw-again" name="again" autoComplete="new-password" />
+          </>
+        )}
+        <Submit type="submit" disabled={busy}>
+          {changing ? "비밀번호 바꾸기" : "탈퇴하기"}
+        </Submit>
+        <ErrorText role="alert">{error}</ErrorText>
+      </PasswordForm>
+    </AuthDialog>
+  );
+}
+
+const DialogText = styled.p`
+  margin-top: 12px;
+  color: var(--color-gray-500);
+  font-size: 20px;
+`;
+
+const PasswordForm = styled.form`
+  margin-top: 40px;
+
+  label {
+    margin-top: 24px;
+  }
+`;
 
 // 피그마 MYPAGER 5 / 5-1 (1920px 기준)
 const Banner = styled.section`
