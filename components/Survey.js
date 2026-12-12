@@ -40,15 +40,20 @@ export default function Survey() {
   // 단계마다 고른 선택지 번호 (안 골랐으면 null)
   const [answers, setAnswers] = useState(STEPS.map(() => null));
   const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState(null); // 완료했을 때 서버가 정해 준 추천 난이도 (쉬움·보통·어려움)
+  const [loggedIn, setLoggedIn] = useState(null); // null = 아직 모름 (처음 그릴 때 흐려졌다 풀리지 않게)
   const current = STEPS[step];
   const isLast = step === STEPS.length - 1;
 
   // 이미 설문했으면 GET /api/survey/ 로 지난 답을 받아 골라 둔다 (아직 안 했으면 서버가 404)
+  // 로그인하지 않았으면 설문을 흐리게 가리고 로그인 안내만 보여 준다
   useEffect(() => {
     let latest = 0; // 계정을 빠르게 바꿨을 때 늦게 온 이전 계정 답은 버린다
     const load = () => {
       const mine = ++latest;
       setAnswers(STEPS.map(() => null));
+      setResult(null);
+      setLoggedIn(isLoggedIn());
       if (!isLoggedIn()) return;
       api("/api/survey/")
         .then((s) => mine === latest && setAnswers([s.experience, s.knife, s.time]))
@@ -59,14 +64,16 @@ export default function Survey() {
     return () => window.removeEventListener("auth", load);
   }, []);
 
-  const choose = (i) => setAnswers((a) => a.map((v, s) => (s === step ? i : v)));
+  const choose = (i) => {
+    setAnswers((a) => a.map((v, s) => (s === step ? i : v)));
+    setResult(null); // 답을 바꾸면 지난 결과는 지운다
+  };
 
   // 마지막에 PUT /api/survey/ 로 답을 보내면 서버가 추천 난이도(쉬움·보통·어려움)를 정해 돌려준다
   // 이 난이도는 메인 추천 레시피(/api/recommendations/)에 쓰인다
   const next = async () => {
     if (!isLast) return setStep(step + 1);
     if (answers.includes(null)) return alert("모든 질문에 답해 주세요.");
-    if (!isLoggedIn()) return alert("로그인하면 설문 결과를 저장할 수 있어요.");
     setSaving(true); // 저장 중에 완료를 또 눌러 두 번 저장되지 않게
     try {
       const [experience, knife, time] = answers;
@@ -75,7 +82,7 @@ export default function Survey() {
         body: { experience, knife, time },
       });
       window.dispatchEvent(new Event("survey")); // 메인 추천 사진이 새 난이도로 다시 불러오게 알린다
-      alert(`설문을 저장했어요. 추천 난이도는 "${level}"이에요.`);
+      setResult(level);
     } catch (err) {
       alert(err.message);
     } finally {
@@ -85,50 +92,101 @@ export default function Survey() {
 
   return (
     <Wrap aria-label="1분 설문">
-      <Top>
-        <Tag>1분 설문</Tag>
-        <Count>
-          {step + 1}/{STEPS.length}
-        </Count>
-      </Top>
+      <Body $locked={loggedIn === false} inert={loggedIn === false}>
+        <Top>
+          <Tag>1분 설문</Tag>
+          <Count>
+            {step + 1}/{STEPS.length}
+          </Count>
+        </Top>
 
-      <Track>
-        <Fill style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
-      </Track>
+        <Track>
+          <Fill style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
+        </Track>
 
-      <Question>{current.question}</Question>
+        <Question>{current.question}</Question>
 
-      <Options>
-        {current.options.map((o, i) => (
-          <Option
-            key={i}
+        <Options>
+          {current.options.map((o, i) => (
+            <Option
+              key={i}
+              type="button"
+              onClick={() => choose(i)}
+              aria-pressed={answers[step] === i}
+              $active={answers[step] === i}
+            >
+              <strong>{o.title}</strong>
+              {o.desc && <span>{o.desc}</span>}
+            </Option>
+          ))}
+        </Options>
+
+        <Buttons>
+          <BackButton type="button" onClick={() => setStep(step - 1)} disabled={step === 0}>
+            이전
+          </BackButton>
+          {/* 보기를 골라야 넘어갈 수 있다 */}
+          <NextButton type="button" onClick={next} disabled={answers[step] === null || saving}>
+            {isLast ? "완료" : "다음"}
+          </NextButton>
+        </Buttons>
+        {/* 보기를 고르기 전에는 다음이 눌리지 않는 이유를 알려 준다 */}
+        {answers[step] === null && <Hint>보기를 하나 골라야 넘어갈 수 있어요.</Hint>}
+        {result && (
+          <Result role="status">
+            설문을 저장했어요. 추천 난이도는 <strong>{result}</strong>이에요.
+          </Result>
+        )}
+      </Body>
+      {/* 로그인하지 않았으면 설문을 흐리게 가리고 초록 버튼으로 안내한다. 누르면 로그인 창이 열린다 */}
+      {loggedIn === false && (
+        <Gate>
+          <GateButton
             type="button"
-            onClick={() => choose(i)}
-            aria-pressed={answers[step] === i}
-            $active={answers[step] === i}
+            onClick={() => window.dispatchEvent(new Event("login-required"))}
           >
-            <strong>{o.title}</strong>
-            {o.desc && <span>{o.desc}</span>}
-          </Option>
-        ))}
-      </Options>
-
-      <Buttons>
-        <BackButton type="button" onClick={() => setStep(step - 1)} disabled={step === 0}>
-          이전
-        </BackButton>
-        {/* 보기를 골라야 넘어갈 수 있다 */}
-        <NextButton type="button" onClick={next} disabled={answers[step] === null || saving}>
-          {isLast ? "완료" : "다음"}
-        </NextButton>
-      </Buttons>
+            로그인 후 이용해주세요!
+          </GateButton>
+        </Gate>
+      )}
     </Wrap>
   );
 }
 
 const Wrap = styled.section`
+  position: relative;
   width: 1032px;
   padding-top: 19px; /* 양옆 여백 없이 헤더 로고 시작점에 맞춘다 */
+`;
+
+// 로그인하지 않았을 때: 흐리게 하고 누를 수 없게 한다
+const Body = styled.div`
+  filter: ${(p) => (p.$locked ? "blur(6px)" : "none")};
+  opacity: ${(p) => (p.$locked ? 0.7 : 1)};
+  pointer-events: ${(p) => (p.$locked ? "none" : "auto")};
+  user-select: ${(p) => (p.$locked ? "none" : "auto")};
+`;
+
+const Gate = styled.div`
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+`;
+
+const GateButton = styled.button`
+  height: 72px;
+  padding: 0 48px;
+  border: none;
+  border-radius: 999px;
+  background: var(--color-main);
+  color: #fff;
+  font: inherit;
+  font-size: 28px;
+  font-weight: 600; /* 피그마: Pretendard SemiBold */
+  letter-spacing: -0.7px;
+  cursor: pointer;
 `;
 
 const Top = styled.div`
@@ -216,6 +274,23 @@ const Option = styled.button`
     color: var(--color-gray-500);
     font-size: 16px;
     letter-spacing: -0.4px;
+  }
+`;
+
+const Hint = styled.p`
+  margin-top: 12px;
+  color: var(--color-gray-500);
+  font-size: 16px;
+`;
+
+const Result = styled.p`
+  margin-top: 12px;
+  color: var(--color-gray-500);
+  font-size: 18px;
+
+  strong {
+    color: var(--color-main);
+    font-size: 20px;
   }
 `;
 
