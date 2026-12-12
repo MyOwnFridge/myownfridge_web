@@ -423,7 +423,7 @@ const Caption = styled.div`
   align-items: center;
   gap: 8px;
   height: 86px;
-  padding-left: 18px;
+  padding: 0 18px;
   border-top: 1px solid #fff;
   backdrop-filter: blur(2px);
   background: rgba(71, 71, 71, 0.75);
@@ -433,9 +433,15 @@ const Caption = styled.div`
     font-size: 50px;
     font-weight: 700;
     letter-spacing: -1.25px;
+    max-width: 7em; /* 7글자까지만, 넘으면 … */
+    min-width: 0; /* 칸이 좁으면 난이도가 잘리지 않게 제목이 더 줄어든다 */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   span {
+    flex: none;
     margin-top: 6px;
     color: #7bca0c;
     font-size: 32px;
