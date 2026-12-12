@@ -9,191 +9,6 @@ import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
 import { api, isLoggedIn } from "@/lib/api";
 
-// 로그인 전에 보여 주는 예시 데이터. 로그인하면 서버(/api/ingredients/)에서 받은 내 재료로 바뀐다
-// dday: 유통기한까지 남은 날 (1이면 D-1)
-const SAMPLE = [
-  {
-    id: 1,
-    name: "우유",
-    category: "유제품·계란",
-    storage: "냉장",
-    amount: "1L",
-    dday: 1,
-    until: "12월 3일",
-  },
-  {
-    id: 2,
-    name: "상추",
-    category: "채소",
-    storage: "냉장",
-    amount: "1봉지",
-    dday: 2,
-    until: "12월 4일",
-  },
-  {
-    id: 3,
-    name: "계란",
-    category: "유제품·계란",
-    storage: "냉장",
-    amount: "2개",
-    dday: 3,
-    until: "12월 5일",
-  },
-  {
-    id: 4,
-    name: "양파",
-    category: "채소",
-    storage: "실온",
-    amount: "2개",
-    dday: 6,
-    until: "12월 8일",
-  },
-  {
-    id: 5,
-    name: "두부",
-    category: "유제품·계란",
-    storage: "냉장",
-    amount: "1모",
-    dday: 5,
-    until: "12월 7일",
-  },
-  {
-    id: 6,
-    name: "애호박",
-    category: "채소",
-    storage: "냉장",
-    amount: "1개",
-    dday: 8,
-    until: "12월 10일",
-  },
-  {
-    id: 7,
-    name: "돼지고기",
-    category: "육류·해산물",
-    storage: "냉장",
-    amount: "300g",
-    dday: 4,
-    until: "12월 6일",
-  },
-  {
-    id: 8,
-    name: "고추장",
-    category: "양념·소스",
-    storage: "냉장",
-    amount: "1통",
-    dday: 90,
-    until: "3월 2일",
-  },
-  {
-    id: 9,
-    name: "버터",
-    category: "유제품·계란",
-    storage: "냉장",
-    amount: "1개",
-    dday: 30,
-    until: "1월 1일",
-  },
-  {
-    id: 10,
-    name: "새우",
-    category: "육류·해산물",
-    storage: "냉동",
-    amount: "500g",
-    dday: 60,
-    until: "2월 1일",
-  },
-  {
-    id: 11,
-    name: "닭가슴살",
-    category: "육류·해산물",
-    storage: "냉동",
-    amount: "4개",
-    dday: 45,
-    until: "1월 17일",
-  },
-  {
-    id: 12,
-    name: "만두",
-    category: "육류·해산물",
-    storage: "냉동",
-    amount: "1봉지",
-    dday: 50,
-    until: "1월 22일",
-  },
-  {
-    id: 13,
-    name: "대파",
-    category: "채소",
-    storage: "냉동",
-    amount: "1봉지",
-    dday: 20,
-    until: "12월 22일",
-  },
-  {
-    id: 14,
-    name: "간장",
-    category: "양념·소스",
-    storage: "실온",
-    amount: "1병",
-    dday: 120,
-    until: "4월 1일",
-  },
-  {
-    id: 15,
-    name: "당근",
-    category: "채소",
-    storage: "냉장",
-    amount: "2개",
-    dday: 7,
-    until: "12월 9일",
-  },
-  {
-    id: 16,
-    name: "오이",
-    category: "채소",
-    storage: "냉장",
-    amount: "3개",
-    dday: 5,
-    until: "12월 7일",
-  },
-  {
-    id: 17,
-    name: "어묵",
-    category: "육류·해산물",
-    storage: "냉장",
-    amount: "1봉지",
-    dday: 6,
-    until: "12월 8일",
-  },
-  {
-    id: 18,
-    name: "치즈",
-    category: "유제품·계란",
-    storage: "냉장",
-    amount: "10장",
-    dday: 10,
-    until: "12월 12일",
-  },
-  {
-    id: 19,
-    name: "베이컨",
-    category: "육류·해산물",
-    storage: "냉장",
-    amount: "1팩",
-    dday: 12,
-    until: "12월 14일",
-  },
-  {
-    id: 20,
-    name: "마요네즈",
-    category: "양념·소스",
-    storage: "냉장",
-    amount: "1통",
-    dday: 60,
-    until: "2월 1일",
-  },
-];
-
 const STORAGES = ["냉장", "냉동", "실온"];
 const CATEGORIES = ["전체", "채소", "육류·해산물", "유제품·계란", "양념·소스"];
 // 카드 왼쪽 초록 네모에 들어갈 짧은 이름
@@ -371,21 +186,20 @@ const SOON = 7; // D-7 이내면 "유통기한 임박" 목록에 넣고 개수�
 const URGENT = 3; // D-3 이내는 빨간색(--color-warning)으로 표시 (이슈 #7)
 
 export default function FridgePage() {
-  const [items, setItems] = useState(SAMPLE);
+  const [items, setItems] = useState([]);
   const [storage, setStorage] = useState("냉장");
   const [category, setCategory] = useState("전체");
   const [query, setQuery] = useState("");
   const [openMenu, setOpenMenu] = useState(null); // ⋮ 메뉴가 열린 재료 id
   const [adding, setAdding] = useState(false); // 재료추가 창이 열려 있는지
 
-  // 로그인했으면 서버에서 내 재료를, 아니면 예시 데이터를 보여 준다 (로그인·로그아웃하면 다시 읽음)
-  // 로그인 상태에서는 예시를 절대 보이지 않는다 (예시 번호로 진짜 재료가 지워질 수 있어서)
+  // 로그인했으면 서버에서 내 재료를 보여 주고, 로그아웃 상태에서는 아무것도 보여 주지 않는다 (로그인·로그아웃하면 다시 읽음)
   useEffect(() => {
     let latest = 0; // 가장 마지막 요청 번호. 늦게 도착한 옛 응답(예: 로그아웃 전 계정 것)은 버린다
     const load = () => {
       const mine = ++latest;
-      if (!isLoggedIn()) return setItems(SAMPLE);
       setItems([]);
+      if (!isLoggedIn()) return;
       api("/api/ingredients/")
         .then((list) => mine === latest && setItems(list.map(fromServer)))
         .catch((err) => mine === latest && alert(err.message));
