@@ -8,13 +8,16 @@ import Header, { HEADER_HEIGHT } from "@/components/Header";
 import RecipeCarousel from "@/components/RecipeCarousel";
 import Survey from "@/components/Survey";
 import { api, isLoggedIn } from "@/lib/api";
-import { EXPIRING_SAMPLE, expiringOf } from "@/lib/expiring";
+import { expiringOf } from "@/lib/expiring";
+import { LOCAL_FRIDGE, loadLocal } from "@/lib/local";
 
 const LOADING = "불러오는 중이에요…";
+const NONE = "3일 안에 유통기한이 끝나는 재료가 없어요.";
 
 export default function Home() {
-  // 유통기한이 오늘~3일 뒤인 재료. 로그인했으면 내 냉장고(GET /api/ingredients/)에서 고른다
-  const [expiring, setExpiring] = useState(EXPIRING_SAMPLE);
+  // 유통기한이 오늘~3일 뒤인 재료. 로그인했으면 내 냉장고(GET /api/ingredients/)에서,
+  // 로그아웃 상태에서는 이 브라우저에 저장한 냉장고 재료에서 고른다
+  const [expiring, setExpiring] = useState([]);
   const [status, setStatus] = useState("");
   const [loggedIn, setLoggedIn] = useState(false); // 로그인했을 때만 임박 재료 레시피(/recipes?expiring=1)로 보낸다
 
@@ -24,8 +27,8 @@ export default function Home() {
       const mine = ++latest;
       setLoggedIn(isLoggedIn());
       if (!isLoggedIn()) {
-        setStatus("");
-        return setExpiring(EXPIRING_SAMPLE);
+        setStatus(NONE);
+        return setExpiring(expiringOf(loadLocal(LOCAL_FRIDGE)));
       }
       setExpiring([]);
       setStatus(LOADING);
@@ -33,7 +36,7 @@ export default function Home() {
         .then((ingredients) => {
           if (mine !== latest) return;
           setExpiring(expiringOf(ingredients));
-          setStatus("3일 안에 유통기한이 끝나는 재료가 없어요.");
+          setStatus(NONE);
         })
         .catch((err) => mine === latest && setStatus(err.message));
     };
