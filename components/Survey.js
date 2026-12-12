@@ -1,7 +1,7 @@
 "use client";
 
 import styled from "@emotion/styled";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, isLoggedIn } from "@/lib/api";
 
 // 보기는 위에서부터 0~3점 (서버 설문 experience·knife·time 값). 2·3번 문구는 백엔드 Survey 모델의 보기를 옮겼다
@@ -39,8 +39,22 @@ export default function Survey() {
   const [step, setStep] = useState(0);
   // 단계마다 고른 선택지 번호 (안 골랐으면 null)
   const [answers, setAnswers] = useState(STEPS.map(() => null));
+  const [saving, setSaving] = useState(false);
   const current = STEPS[step];
   const isLast = step === STEPS.length - 1;
+
+  // 이미 설문했으면 GET /api/survey/ 로 지난 답을 받아 골라 둔다 (아직 안 했으면 서버가 404)
+  useEffect(() => {
+    const load = () => {
+      if (!isLoggedIn()) return setAnswers(STEPS.map(() => null));
+      api("/api/survey/")
+        .then((s) => setAnswers([s.experience, s.knife, s.time]))
+        .catch(() => {}); // 404(설문 전)나 연결 실패면 빈 설문 그대로
+    };
+    load();
+    window.addEventListener("auth", load);
+    return () => window.removeEventListener("auth", load);
+  }, []);
 
   const choose = (i) => setAnswers((a) => a.map((v, s) => (s === step ? i : v)));
 
@@ -50,15 +64,19 @@ export default function Survey() {
     if (!isLast) return setStep(step + 1);
     if (answers.includes(null)) return alert("모든 질문에 답해 주세요.");
     if (!isLoggedIn()) return alert("로그인하면 설문 결과를 저장할 수 있어요.");
+    setSaving(true); // 저장 중에 완료를 또 눌러 두 번 저장되지 않게
     try {
       const [experience, knife, time] = answers;
       const { level } = await api("/api/survey/", {
         method: "PUT",
         body: { experience, knife, time },
       });
+      window.dispatchEvent(new Event("survey")); // 메인 추천 사진이 새 난이도로 다시 불러오게 알린다
       alert(`설문을 저장했어요. 추천 난이도는 "${level}"이에요.`);
     } catch (err) {
       alert(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -96,7 +114,8 @@ export default function Survey() {
         <BackButton type="button" onClick={() => setStep(step - 1)} disabled={step === 0}>
           이전
         </BackButton>
-        <NextButton type="button" onClick={next}>
+        {/* 보기를 골라야 넘어갈 수 있다 */}
+        <NextButton type="button" onClick={next} disabled={answers[step] === null || saving}>
           {isLast ? "완료" : "다음"}
         </NextButton>
       </Buttons>

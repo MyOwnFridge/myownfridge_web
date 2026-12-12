@@ -50,7 +50,11 @@ export default function RecipeCarousel() {
     };
     load();
     window.addEventListener("auth", load);
-    return () => window.removeEventListener("auth", load);
+    window.addEventListener("survey", load); // 설문을 저장하면 추천 난이도가 바뀌어 다시 받는다
+    return () => {
+      window.removeEventListener("auth", load);
+      window.removeEventListener("survey", load);
+    };
   }, []);
 
   // 넘긴 횟수. 끝이 없어서 계속 커지거나 작아지고, 몇 번째 사진인지는 개수로 나눈 나머지로 구한다
