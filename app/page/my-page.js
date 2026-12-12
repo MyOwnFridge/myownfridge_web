@@ -35,7 +35,7 @@ const recipeFromServer = (r) => ({
   reaction: r.my_reaction,
 });
 
-// 재료 중 유통기한이 오늘~7일 뒤인 것 (내 냉장고의 "유통기한 임박"과 같은 기준. 이미 지난 것은 뺀다)
+// 재료 중 유통기한이 오늘~3일 뒤인 것 (내 냉장고의 "유통기한 임박"·서버의 "임박"과 같은 3일. 이미 지난 것은 뺀다)
 const expiringOf = (ingredients) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -45,7 +45,7 @@ const expiringOf = (ingredients) => {
       const [y, m, d] = it.expires_at.split("-").map(Number);
       return { name: it.name, dday: Math.round((new Date(y, m - 1, d) - today) / 86400000) };
     })
-    .filter((e) => e.dday >= 0 && e.dday <= 7)
+    .filter((e) => e.dday >= 0 && e.dday <= 3)
     .sort((a, b) => a.dday - b.dday);
 };
 

@@ -183,7 +183,7 @@ function fromServer(it) {
   return { ...it, amount: `${it.quantity}${it.unit}`, dday, until };
 }
 
-const SOON = 7; // D-7 이내면 "유통기한 임박" 목록에 넣고 개수에도 센다
+const SOON = 3; // D-3 이내면 "유통기한 임박" 목록에 넣고 개수에도 센다 (백엔드 EXPIRING_DAYS와 같은 3일)
 const URGENT = 3; // D-3 이내는 빨간색(--color-warning)으로 표시 (이슈 #7)
 
 export default function FridgePage() {
