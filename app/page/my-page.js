@@ -6,8 +6,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
+import { api, isLoggedIn, logout } from "@/lib/api";
 
-// 지금은 예시 데이터. 백엔드 연결 시 로그인한 사용자 정보로 바꾼다
+// 로그인하지 않았을 때 보여 주는 예시 데이터
 const PROFILE = { name: "요리하는 동우", intro: "요리 초보, 자라나는 새싹, 셰프 지망생" };
 const COOKED = 21;
 const SAVED_INGREDIENTS = 12;
@@ -16,7 +17,7 @@ const EXPIRING = [
   { name: "상추", dday: 2 },
   { name: "계란", dday: 3 },
 ];
-// shortcut: 어떤 id든 같은 김치찌개로 보여 준다. /api/recipes/ 연결 때 실제 목록으로 바꾼다
+// 예시: 어떤 id든 같은 김치찌개로 보여 준다
 const sampleRecipe = (id) => ({
   id,
   name: "김치찌개",
@@ -26,8 +27,34 @@ const sampleRecipe = (id) => ({
   views: 32,
   image: "/images/recipe-kimchi-stew.png",
 });
-// 최근 본 기록은 아직 저장하는 곳이 없어서 예시 5개
 const RECENT = [1, 2, 3, 4, 5].map(sampleRecipe);
+
+// 서버 레시피 → 카드 모양. reaction은 내 좋아요(1)·싫어요(-1)·없음(null)
+const recipeFromServer = (r) => ({
+  id: r.id,
+  name: r.title,
+  need: r.ingredients.map((i) => i.name).join(", "),
+  tags: r.tags.map((t) => `#${t}`).join(" "),
+  likes: r.like_count,
+  views: r.view_count,
+  image: r.image_url || "/images/recipe-kimchi-stew.png",
+  remote: !!r.image_url,
+  reaction: r.my_reaction,
+});
+
+// 재료 중 유통기한이 오늘~3일 뒤인 것 (서버의 "임박" 기준과 같다. 이미 지난 것은 뺀다)
+const expiringOf = (ingredients) => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return ingredients
+    .filter((it) => it.expires_at)
+    .map((it) => {
+      const [y, m, d] = it.expires_at.split("-").map(Number);
+      return { name: it.name, dday: Math.round((new Date(y, m - 1, d) - today) / 86400000) };
+    })
+    .filter((e) => e.dday >= 0 && e.dday <= 3)
+    .sort((a, b) => a.dday - b.dday);
+};
 
 const TABS = ["저장한 레시피", "최근 본 레시피"];
 const ACCOUNT_MENU = ["계정 정보 변경", "연동된 소셜 계정", "로그아웃", "회원탈퇴"];
@@ -37,36 +64,121 @@ export default function MyPage() {
   const [tab, setTab] = useState(TABS[0]);
   const [page, setPage] = useState(1);
   const [pinned, setPinned] = useState([]); // 찜한 레시피 id 목록
-  const [votes, setVotes] = useState({}); // { 레시피id: "like" | "dislike" }
+  const [votes, setVotes] = useState({}); // 예시 레시피의 { 레시피id: 1(좋아요) | -1(싫어요) }
+  // 서버 데이터 (로그인했을 때만, 아니면 null이라 예시를 보여 준다)
+  const [me, setMe] = useState(null);
+  const [favorites, setFavorites] = useState(null);
+  const [recent, setRecent] = useState(null);
+  const [expiring, setExpiring] = useState(EXPIRING);
 
-  // 레시피 찾기 화면과 같은 localStorage "pinnedRecipes"를 읽고 쓴다
+  // 로그인했으면 내 정보(GET /api/me/), 찜(GET /api/favorites/), 최근 본 레시피(GET /api/recent-recipes/),
+  // 내 재료(GET /api/ingredients/, 유통기한 임박용)를 한 번에 받는다
+  useEffect(() => {
+    let latest = 0; // 늦게 도착한 옛 응답은 버린다
+    const load = () => {
+      const mine = ++latest;
+      if (!isLoggedIn()) {
+        setMe(null);
+        setFavorites(null);
+        setRecent(null);
+        return setExpiring(EXPIRING);
+      }
+      Promise.all([
+        api("/api/me/"),
+        api("/api/favorites/?page_size=50"),
+        api("/api/recent-recipes/?page_size=20"),
+        api("/api/ingredients/"),
+      ])
+        .then(([meData, fav, rec, ingredients]) => {
+          if (mine !== latest) return;
+          setMe(meData);
+          setFavorites(fav.results.map(recipeFromServer));
+          setRecent(rec.results.map(recipeFromServer));
+          setExpiring(expiringOf(ingredients));
+        })
+        .catch((err) => mine === latest && alert(err.message));
+    };
+    load();
+    window.addEventListener("auth", load);
+    return () => window.removeEventListener("auth", load);
+  }, []);
+
+  // 로그인하지 않았을 때(예시)는 레시피 찾기 화면과 같은 localStorage "pinnedRecipes"를 읽고 쓴다
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPinned(JSON.parse(localStorage.getItem("pinnedRecipes") ?? "[]"));
   }, []);
 
-  const togglePin = (id) => {
-    const next = pinned.includes(id) ? pinned.filter((p) => p !== id) : [...pinned, id];
-    setPinned(next);
-    localStorage.setItem("pinnedRecipes", JSON.stringify(next));
+  const isPinned = (id) => (favorites ? favorites.some((f) => f.id === id) : pinned.includes(id));
+
+  // 서버 찜은 POST·DELETE /api/recipes/{id}/favorite/ (이슈 #16)
+  const togglePin = async (r) => {
+    if (!favorites) {
+      const next = pinned.includes(r.id) ? pinned.filter((p) => p !== r.id) : [...pinned, r.id];
+      setPinned(next);
+      localStorage.setItem("pinnedRecipes", JSON.stringify(next));
+      return;
+    }
+    const on = !isPinned(r.id);
+    try {
+      await api(`/api/recipes/${r.id}/favorite/`, { method: on ? "POST" : "DELETE" });
+      setFavorites(on ? [r, ...favorites] : favorites.filter((f) => f.id !== r.id));
+    } catch (err) {
+      alert(err.message);
+    }
   };
 
-  // TODO: 좋아요·싫어요는 화면에만 표시된다. 백엔드 연결 때 저장 (이슈 #24)
-  const vote = (id, value) => setVotes({ ...votes, [id]: votes[id] === value ? null : value });
+  // 좋아요(1)·싫어요(-1). 같은 걸 한 번 더 누르면 취소
+  // 서버 레시피는 PUT /api/recipes/{id}/reaction/ {"value"} 로 저장, 취소는 DELETE (이슈 #24)
+  const reactionOf = (r) => (recent ? r.reaction : votes[r.id]);
+  const vote = async (r, value) => {
+    const next = reactionOf(r) === value ? null : value;
+    if (!recent) return setVotes({ ...votes, [r.id]: next });
+    try {
+      const path = `/api/recipes/${r.id}/reaction/`;
+      await (next
+        ? api(path, { method: "PUT", body: { value } })
+        : api(path, { method: "DELETE" }));
+      setRecent(recent.map((x) => (x.id === r.id ? { ...x, reaction: next } : x)));
+    } catch (err) {
+      alert(err.message);
+    }
+  };
 
-  const pages = Math.max(1, Math.ceil(pinned.length / PER_PAGE));
+  // 오른쪽 계정 메뉴. 계정 정보 변경·연동된 소셜 계정은 화면이 아직 없다
+  const accountAction = async (menu) => {
+    if (menu === "로그아웃" && isLoggedIn()) {
+      if (confirm("로그아웃할까요?")) logout();
+    } else if (menu === "회원탈퇴" && isLoggedIn()) {
+      // shortcut: 브라우저 기본 입력창이라 비밀번호가 가려지지 않는다. 탈퇴 화면 시안이 나오면 바꾼다
+      const password = prompt(
+        "탈퇴하려면 비밀번호를 입력해 주세요. 내 재료·찜 기록이 모두 지워져요.",
+      );
+      if (!password) return;
+      try {
+        await api("/api/me/", { method: "DELETE", body: { password } }); // 비밀번호가 틀리면 400
+        logout();
+        alert("탈퇴했어요.");
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+  };
+
+  const allSaved = favorites ?? pinned.map(sampleRecipe);
+  const pages = Math.max(1, Math.ceil(allSaved.length / PER_PAGE));
   const current = Math.min(page, pages); // 찜을 풀어 페이지가 줄면 마지막 페이지로
-  const saved = pinned.slice((current - 1) * PER_PAGE, current * PER_PAGE).map(sampleRecipe);
+  const saved = allSaved.slice((current - 1) * PER_PAGE, current * PER_PAGE);
 
-  const pinButton = (id, size) => (
+  const pinButton = (r, size) => (
     <PinButton
       type="button"
-      aria-label={pinned.includes(id) ? "찜 해제" : "찜하기"}
-      aria-pressed={pinned.includes(id)}
-      onClick={() => togglePin(id)}
+      aria-label={isPinned(r.id) ? "찜 해제" : "찜하기"}
+      aria-pressed={isPinned(r.id)}
+      onClick={() => togglePin(r)}
     >
       <Image
-        src={pinned.includes(id) ? "/icons/pin-on.svg" : "/icons/pin.svg"}
+        src={isPinned(r.id) ? "/icons/pin-on.svg" : "/icons/pin.svg"}
         alt=""
         width={size}
         height={size}
@@ -82,8 +194,8 @@ export default function MyPage() {
           <ProfileCard>
             <Image src="/icons/profile-avatar.svg" alt="" width={164} height={164} />
             <Profile>
-              <h1>{PROFILE.name}</h1>
-              <p>{PROFILE.intro}</p>
+              <h1>{me ? me.nickname : PROFILE.name}</h1>
+              <p>{me ? me.bio : PROFILE.intro}</p>
               {/* TODO: 프로필 수정 화면이 생기면 연결 */}
               <button type="button">프로필 수정</button>
             </Profile>
@@ -91,19 +203,19 @@ export default function MyPage() {
               <Stat>
                 <span>만든 요리</span>
                 <p>
-                  <strong>{COOKED}</strong> 개
+                  <strong>{me ? me.cooked_count : COOKED}</strong> 개
                 </p>
               </Stat>
               <Stat>
                 <span>저장한 레시피</span>
                 <p>
-                  <strong>{pinned.length}</strong> 개
+                  <strong>{allSaved.length}</strong> 개
                 </p>
               </Stat>
               <Stat $dark>
                 <span>이번 달 아낀 재료</span>
                 <p>
-                  <strong>{SAVED_INGREDIENTS}개</strong>
+                  <strong>{me ? me.saved_ingredients_count : SAVED_INGREDIENTS}개</strong>
                 </p>
               </Stat>
             </Stats>
@@ -132,13 +244,19 @@ export default function MyPage() {
                   {saved.map((r) => (
                     <Card key={r.id}>
                       <CardLink href={`/recipes/${r.id}`} aria-label={`${r.name} 자세히 보기`} />
-                      <Photo src={r.image} alt={r.name} width={164} height={164} />
+                      <Photo
+                        src={r.image}
+                        alt={r.name}
+                        width={164}
+                        height={164}
+                        unoptimized={r.remote} // 서버 사진은 식약처 주소라 그대로 띄운다
+                      />
                       <Info>
                         <strong>{r.name}</strong>
                         <p>필요 재료 : {r.need}</p>
                         <small>{r.tags}</small>
                       </Info>
-                      <CardPin>{pinButton(r.id, 27)}</CardPin>
+                      <CardPin>{pinButton(r, 27)}</CardPin>
                       <CardStats>
                         <span>좋아요 수 {r.likes}</span>
                         <span>조회수 {r.views}</span>
@@ -176,23 +294,29 @@ export default function MyPage() {
               </>
             ) : (
               <Recent>
-                {RECENT.map((r) => (
+                {(recent ?? RECENT).map((r) => (
                   <Row key={r.id}>
                     <CardLink href={`/recipes/${r.id}`} aria-label={`${r.name} 자세히 보기`} />
-                    <RowPhoto src={r.image} alt={r.name} width={169} height={169} />
+                    <RowPhoto
+                      src={r.image}
+                      alt={r.name}
+                      width={169}
+                      height={169}
+                      unoptimized={r.remote}
+                    />
                     <h2>{r.name}</h2>
                     <Chip>{r.need}</Chip>
                     <small>{r.tags}</small>
-                    <RowPin>{pinButton(r.id, 40)}</RowPin>
+                    <RowPin>{pinButton(r, 40)}</RowPin>
                     <Vote
                       type="button"
                       aria-label="좋아요"
-                      aria-pressed={votes[r.id] === "like"}
-                      onClick={() => vote(r.id, "like")}
+                      aria-pressed={reactionOf(r) === 1}
+                      onClick={() => vote(r, 1)}
                       style={{ right: 116 }}
                     >
                       <Image
-                        src={votes[r.id] === "like" ? "/icons/like-on.svg" : "/icons/like.svg"}
+                        src={reactionOf(r) === 1 ? "/icons/like-on.svg" : "/icons/like.svg"}
                         alt=""
                         width={40}
                         height={40}
@@ -201,14 +325,12 @@ export default function MyPage() {
                     <Vote
                       type="button"
                       aria-label="싫어요"
-                      aria-pressed={votes[r.id] === "dislike"}
-                      onClick={() => vote(r.id, "dislike")}
+                      aria-pressed={reactionOf(r) === -1}
+                      onClick={() => vote(r, -1)}
                       style={{ right: 55 }}
                     >
                       <Image
-                        src={
-                          votes[r.id] === "dislike" ? "/icons/dislike-on.svg" : "/icons/dislike.svg"
-                        }
+                        src={reactionOf(r) === -1 ? "/icons/dislike-on.svg" : "/icons/dislike.svg"}
                         alt=""
                         width={33}
                         height={33}
@@ -224,10 +346,10 @@ export default function MyPage() {
           <Side>
             <SideTitle>
               <h2>유통기한 임박</h2>
-              <span>{EXPIRING.length}</span>
+              <span>{expiring.length}</span>
             </SideTitle>
             <Expiring>
-              {EXPIRING.map((e) => (
+              {expiring.map((e) => (
                 <li key={e.name}>
                   {e.name}
                   <DDay>D-{e.dday}</DDay>
@@ -235,11 +357,12 @@ export default function MyPage() {
               ))}
             </Expiring>
             <FridgeLink href="/fridge">내 냉장고</FridgeLink>
-            {/* TODO: 로그인 연결 후 각 메뉴 동작 연결 */}
             <Account>
               {ACCOUNT_MENU.map((m) => (
                 <li key={m}>
-                  <button type="button">{m}</button>
+                  <button type="button" onClick={() => accountAction(m)}>
+                    {m}
+                  </button>
                 </li>
               ))}
             </Account>
