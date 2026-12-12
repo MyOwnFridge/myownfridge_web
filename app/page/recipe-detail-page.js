@@ -56,12 +56,15 @@ function RecipeDetail() {
   const id = Number(useParams().id);
   const [pinned, setPinned] = useState(false);
   const [recipe, setRecipe] = useState(SAMPLE); // 서버에서 받는 중이면 null
+  const [error, setError] = useState(""); // 불러오지 못했을 때 화면에 보여 줄 안내
+  const [saving, setSaving] = useState(false); // 찜 저장 중에는 다시 누를 수 없다
 
   // 로그인했으면 GET /api/recipes/{id}/ 로 레시피를 받고, POST .../view/ 로 조회수·최근 본 기록을 남긴다
   useEffect(() => {
     let latest = 0; // 늦게 도착한 옛 응답은 버린다
     const load = () => {
       const mine = ++latest;
+      setError("");
       if (!isLoggedIn()) return setRecipe(SAMPLE);
       setRecipe(null);
       api(`/api/recipes/${id}/`)
@@ -70,7 +73,10 @@ function RecipeDetail() {
           setRecipe(fromServer(r));
           api(`/api/recipes/${id}/view/`, { method: "POST" }).catch(() => {}); // 기록 실패는 화면에 알리지 않는다
         })
-        .catch((err) => mine === latest && alert(err.message));
+        .catch(
+          (err) =>
+            mine === latest && setError(err.status === 404 ? "없는 레시피예요." : err.message),
+        );
     };
     load();
     window.addEventListener("auth", load);
@@ -87,11 +93,16 @@ function RecipeDetail() {
   // 서버 레시피는 POST /api/recipes/{id}/favorite/ 로 찜, DELETE 로 찜 해제 (이슈 #16)
   const togglePin = async () => {
     if (recipe.favorite !== undefined) {
+      if (saving) return;
+      setSaving(true); // 저장이 끝나기 전에 또 누르면 결과가 누른 횟수와 어긋나므로 막는다
+      const on = !recipe.favorite;
       try {
-        await api(`/api/recipes/${id}/favorite/`, { method: recipe.favorite ? "DELETE" : "POST" });
-        setRecipe({ ...recipe, favorite: !recipe.favorite });
+        await api(`/api/recipes/${id}/favorite/`, { method: on ? "POST" : "DELETE" });
+        setRecipe((r) => ({ ...r, favorite: on }));
       } catch (err) {
         alert(err.message);
+      } finally {
+        setSaving(false);
       }
       return;
     }
@@ -131,6 +142,7 @@ function RecipeDetail() {
             </Search>
           </TopRow>
 
+          {!recipe && <Notice role="status">{error || "레시피를 불러오는 중이에요…"}</Notice>}
           {recipe && (
             <>
               <Ingredients>
@@ -165,6 +177,7 @@ function RecipeDetail() {
                     type="button"
                     aria-label={isPinned ? "찜 해제" : "찜하기"}
                     aria-pressed={isPinned}
+                    disabled={saving}
                     onClick={togglePin}
                   >
                     <Image
@@ -319,6 +332,13 @@ const Search = styled.form`
     color: #828282;
     font-weight: 300;
   }
+`;
+
+const Notice = styled.p`
+  padding: 120px 0;
+  text-align: center;
+  font-size: 20px;
+  color: var(--color-gray-500);
 `;
 
 const Ingredients = styled.section`
