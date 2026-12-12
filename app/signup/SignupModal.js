@@ -3,18 +3,36 @@
 import styled from "@emotion/styled";
 import { useState } from "react";
 import { ErrorText } from "@/app/login/LoginModal";
-import AuthDialog, { PasswordInput, Submit } from "@/components/AuthDialog";
+import AuthDialog, { PasswordInput, Submit, removeHangul } from "@/components/AuthDialog";
 import { api } from "@/lib/api";
 
 // 회원가입 창. 로그인 창의 "아직 계정이 없으신가요?"를 누르면 열린다
 // (이 폴더에는 page.js가 없어서 /signup 주소는 생기지 않는다)
 export default function SignupModal({ open, onClose, onDone }) {
   const [error, setError] = useState("");
+  const [idNote, setIdNote] = useState(null); // 중복확인 결과 { ok, text }
   const close = () => {
     setError(""); // 창을 닫았다 다시 열면 지난 실패 안내가 남지 않게
+    setIdNote(null);
     onClose();
   };
   const [busy, setBusy] = useState(false);
+
+  // GET /api/signup/check/ 로 아이디를 쓸 수 있는지 본다 (쓸 수 없으면 서버가 400과 이유를 보낸다)
+  const checkId = async (e) => {
+    const input = e.currentTarget.form.elements.id;
+    const username = input.value.trim();
+    if (!username) return setIdNote({ ok: false, text: "아이디를 입력해 주세요." });
+    let note;
+    try {
+      await api(`/api/signup/check/?username=${encodeURIComponent(username)}`, { auth: false });
+      note = { ok: true, text: "사용할 수 있는 아이디예요." };
+    } catch (err) {
+      // 429 = 같은 IP에서 1분에 30번을 넘게 눌렀을 때
+      note = { ok: false, text: err.status === 429 ? "잠시 후 다시 시도해 주세요." : err.message };
+    }
+    if (input.value.trim() === username) setIdNote(note); // 기다리는 사이 아이디를 고쳤으면 옛 결과는 버린다
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -46,6 +64,7 @@ export default function SignupModal({ open, onClose, onDone }) {
     }
     setBusy(false);
     setError("");
+    setIdNote(null);
     form.reset();
     onDone(); // 가입이 끝나면 로그인 창으로
   };
@@ -57,9 +76,22 @@ export default function SignupModal({ open, onClose, onDone }) {
       <Form onSubmit={submit}>
         <label htmlFor="signup-id">아이디</label>
         <IdField>
-          <input id="signup-id" name="id" autoComplete="username" required />
-          {/* TODO: 백엔드에 중복확인 API가 아직 없음. 지금은 가입을 누르면 중복일 때 안내가 뜬다 */}
-          <CheckButton type="button">중복확인</CheckButton>
+          <input
+            id="signup-id"
+            name="id"
+            autoComplete="username"
+            required
+            onInput={(e) => {
+              removeHangul(e);
+              setIdNote(null); // 아이디를 고치면 지난 결과를 지운다
+            }}
+          />
+          <CheckButton type="button" onClick={checkId}>
+            중복확인
+          </CheckButton>
+          <IdNote role="status" $ok={idNote?.ok}>
+            {idNote?.text}
+          </IdNote>
         </IdField>
 
         <label htmlFor="signup-pw">비밀번호</label>
@@ -98,6 +130,17 @@ const IdField = styled.div`
   input {
     padding-right: 110px;
   }
+`;
+
+// 밑줄 바로 아래에 띄운다 (아래 칸 위쪽 여백 안에 들어가서 다른 칸이 밀리지 않는다)
+const IdNote = styled.p`
+  position: absolute;
+  top: 100%;
+  left: 0;
+  color: ${({ $ok }) => ($ok ? "var(--color-main)" : "var(--color-warning)")};
+  font-size: 15px;
+  line-height: 18px;
+  letter-spacing: -0.4px;
 `;
 
 const CheckButton = styled.button`
