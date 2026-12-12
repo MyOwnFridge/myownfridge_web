@@ -76,6 +76,9 @@ function RecipesContent({ initialQuery }) {
   const [sortOpen, setSortOpen] = useState(false);
   const [pinned, setPinned] = useState([]); // 찜한 레시피 id 목록
   const [recipes, setRecipes] = useState([]);
+  // 목록이 비었을 때 보여 줄 문구 (받는 중·실패·진짜 없음을 구분한다)
+  const [status, setStatus] = useState("레시피를 불러오는 중이에요…");
+  const [busy, setBusy] = useState([]); // 찜 저장 중인 레시피 id. 끝날 때까지 다시 누를 수 없다
 
   // 로그인했으면 서버 레시피를, 아니면 예시를 보여 준다 (로그인·로그아웃하면 다시 읽음)
   useEffect(() => {
@@ -84,9 +87,14 @@ function RecipesContent({ initialQuery }) {
       const mine = ++latest;
       if (!isLoggedIn()) return setRecipes(SAMPLE);
       setRecipes([]);
+      setStatus("레시피를 불러오는 중이에요…"); // 렌더 서버가 잠들어 있으면 첫 응답이 30초~1분 걸린다
       fetchAllRecipes()
-        .then((list) => mine === latest && setRecipes(list.map(fromServer)))
-        .catch((err) => mine === latest && alert(err.message));
+        .then((list) => {
+          if (mine !== latest) return;
+          setRecipes(list.map(fromServer));
+          setStatus("레시피가 없어요.");
+        })
+        .catch((err) => mine === latest && setStatus(err.message));
     };
     load();
     window.addEventListener("auth", load);
@@ -110,11 +118,15 @@ function RecipesContent({ initialQuery }) {
       localStorage.setItem("pinnedRecipes", JSON.stringify(next));
       return;
     }
+    if (busy.includes(r.id)) return;
+    setBusy((b) => [...b, r.id]); // 저장이 끝나기 전에 또 누르면 결과가 누른 횟수와 어긋나므로 막는다
     try {
       await api(`/api/recipes/${r.id}/favorite/`, { method: r.favorite ? "DELETE" : "POST" });
       setRecipes((list) => list.map((x) => (x.id === r.id ? { ...x, favorite: !r.favorite } : x)));
     } catch (err) {
       alert(err.message);
+    } finally {
+      setBusy((b) => b.filter((id) => id !== r.id));
     }
   };
 
@@ -251,6 +263,7 @@ function RecipesContent({ initialQuery }) {
                       type="button"
                       aria-label={isPinned(r) ? "찜 해제" : "찜하기"}
                       aria-pressed={isPinned(r)}
+                      disabled={busy.includes(r.id)}
                       onClick={() => togglePin(r)}
                     >
                       <Image
@@ -266,7 +279,9 @@ function RecipesContent({ initialQuery }) {
                     </Stats>
                   </Card>
                 ))}
-                {shown.length === 0 && <Empty>레시피가 없어요.</Empty>}
+                {shown.length === 0 && (
+                  <Empty role="status">{recipes.length ? "레시피가 없어요." : status}</Empty>
+                )}
               </Grid>
             </Scroll>
           </Inner>
