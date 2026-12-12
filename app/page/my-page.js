@@ -8,17 +8,13 @@ import AuthDialog, { PasswordInput, Submit } from "@/components/AuthDialog";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
 import { ErrorText } from "@/app/login/LoginModal";
+import { EXPIRING_SAMPLE, expiringOf } from "@/lib/expiring";
 import { api, isLoggedIn, logout } from "@/lib/api";
 
 // 로그인하지 않았을 때 보여 주는 예시 데이터
 const PROFILE = { name: "요리하는 동우", intro: "요리 초보, 자라나는 새싹, 셰프 지망생" };
 const COOKED = 21;
 const SAVED_INGREDIENTS = 12;
-const EXPIRING = [
-  { name: "우유", dday: 1 },
-  { name: "상추", dday: 2 },
-  { name: "계란", dday: 3 },
-];
 // 예시: 어떤 id든 같은 김치찌개로 보여 준다
 const sampleRecipe = (id) => ({
   id,
@@ -44,20 +40,6 @@ const recipeFromServer = (r) => ({
   reaction: r.my_reaction,
 });
 
-// 재료 중 유통기한이 오늘~3일 뒤인 것 (서버의 "임박" 기준과 같다. 이미 지난 것은 뺀다)
-const expiringOf = (ingredients) => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return ingredients
-    .filter((it) => it.expires_at)
-    .map((it) => {
-      const [y, m, d] = it.expires_at.split("-").map(Number);
-      return { name: it.name, dday: Math.round((new Date(y, m - 1, d) - today) / 86400000) };
-    })
-    .filter((e) => e.dday >= 0 && e.dday <= 3)
-    .sort((a, b) => a.dday - b.dday);
-};
-
 // 찜한 레시피를 끝까지 받는다 (서버는 한 번에 최대 50개라 다음 쪽이 있으면 이어서 받는다)
 async function fetchAllFavorites() {
   const all = [];
@@ -82,7 +64,7 @@ export default function MyPage() {
   const [me, setMe] = useState(null);
   const [favorites, setFavorites] = useState(null);
   const [recent, setRecent] = useState(null);
-  const [expiring, setExpiring] = useState(EXPIRING);
+  const [expiring, setExpiring] = useState(EXPIRING_SAMPLE);
 
   // 로그인했으면 내 정보(GET /api/me/), 찜(GET /api/favorites/), 최근 본 레시피(GET /api/recent-recipes/),
   // 내 재료(GET /api/ingredients/, 유통기한 임박용)를 한 번에 받는다
@@ -94,7 +76,7 @@ export default function MyPage() {
         setMe(null);
         setFavorites(null);
         setRecent(null);
-        return setExpiring(EXPIRING);
+        return setExpiring(EXPIRING_SAMPLE);
       }
       Promise.all([
         api("/api/me/"),
