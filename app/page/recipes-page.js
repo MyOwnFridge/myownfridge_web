@@ -43,6 +43,21 @@ async function fetchAllRecipes(expiring) {
 const CATEGORIES = ["전체", "한식", "양식", "일식"];
 const SORTS = ["인기순", "추천순", "최신순", "조회순"];
 
+// 레시피 정렬. 같으면 쉬운 레시피부터, 그것도 같으면 받은 순서(번호)
+const byLevel = (a, b) => (LEVEL_ORDER[a.level] ?? 9) - (LEVEL_ORDER[b.level] ?? 9) || a.id - b.id;
+// 인기순 = 좋아요 많은 순, 조회순 = 조회수 높은 순, 최신순 = 최근에 올린(번호가 큰) 순
+// 추천순 = 내 설문 난이도(myLevel)에 가까운 순: 보통이면 보통을 먼저, 그다음 쉬움·어려움. 설문 전이면 쉬운 순
+const sorter = (sort, myLevel) => {
+  const gap = (r) => (myLevel ? Math.abs((LEVEL_ORDER[r.level] ?? 9) - LEVEL_ORDER[myLevel]) : 0);
+  const key = {
+    인기순: (a, b) => b.likes - a.likes,
+    조회순: (a, b) => b.views - a.views,
+    최신순: (a, b) => b.id - a.id,
+    추천순: (a, b) => gap(a) - gap(b),
+  }[sort];
+  return (a, b) => key(a, b) || byLevel(a, b);
+};
+
 // 헤더 검색(/recipes?q=김치)으로 들어오면 주소의 q를 처음 검색어로 넣는다
 // 새 검색으로 q가 바뀌면 key가 달라져 화면이 처음 상태로 다시 시작한다
 // 메인 임박 재료에서 들어오면(/recipes?expiring=1) 임박 재료로 만들 수 있는 레시피만 보여 준다
@@ -65,6 +80,7 @@ function RecipesContent({ initialQuery, expiring }) {
   const [category, setCategory] = useState("전체");
   const [query, setQuery] = useState(initialQuery);
   const [sort, setSort] = useState(SORTS[0]);
+  const [myLevel, setMyLevel] = useState(null); // 내 설문 난이도 (쉬움·보통·어려움). 로그인 전이거나 설문 전이면 null
   const [sortOpen, setSortOpen] = useState(false);
   const [pinned, setPinned] = useState([]); // 찜한 레시피 id 목록
   const [recipes, setRecipes] = useState([]);
@@ -122,6 +138,26 @@ function RecipesContent({ initialQuery, expiring }) {
     }
   };
 
+  // 추천순에 쓸 내 설문 난이도: 로그인했으면 GET /api/survey/ 의 level (설문 전이면 서버가 404). 설문을 저장하면 다시 받는다
+  useEffect(() => {
+    let latest = 0;
+    const load = () => {
+      const mine = ++latest;
+      setMyLevel(null);
+      if (!isLoggedIn()) return;
+      api("/api/survey/")
+        .then((s) => mine === latest && setMyLevel(s.level))
+        .catch(() => {}); // 설문 전(404)이나 연결 실패면 난이도 없이 쉬운 순
+    };
+    load();
+    window.addEventListener("auth", load);
+    window.addEventListener("survey", load);
+    return () => {
+      window.removeEventListener("auth", load);
+      window.removeEventListener("survey", load);
+    };
+  }, []);
+
   // 정렬 목록이 열려 있을 때 화면 아무 곳이나 누르거나 Esc를 누르면 닫는다
   useEffect(() => {
     if (!sortOpen) return;
@@ -139,8 +175,8 @@ function RecipesContent({ initialQuery, expiring }) {
     .filter(
       (r) => (category === "전체" || r.category === category) && r.name.includes(query.trim()),
     )
-    // 같은 난이도는 받은 순서(id) 그대로. 임박 재료 레시피(expiring)는 서버가 많이 겹치는 순으로 보내므로 다시 정렬하지 않는다
-    .sort((a, b) => (expiring ? 0 : (LEVEL_ORDER[a.level] ?? 9) - (LEVEL_ORDER[b.level] ?? 9)));
+    // 임박 재료 레시피(expiring)는 서버가 많이 겹치는 순으로 보내므로, 정렬을 고르기 전에는 그 순서를 그대로 둔다
+    .sort(expiring && sort === SORTS[0] ? () => 0 : sorter(sort, myLevel));
 
   return (
     <>
@@ -185,7 +221,6 @@ function RecipesContent({ initialQuery, expiring }) {
                     </Tab>
                   ))}
                 </Tabs>
-                {/* TODO: 고른 정렬대로 목록 정렬 (이슈 #15). 지금은 고른 이름만 바뀐다 */}
                 <SortBox>
                   <SortButton
                     type="button"
