@@ -8,18 +8,48 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
+import { api, isLoggedIn } from "@/lib/api";
 
-// 지금은 예시 데이터. 백엔드 연결 시 /api/recipes/ 에서 받은 목록으로 바꾼다
+// 로그인하지 않았을 때 보여 주는 예시 데이터 (레시피 API는 로그인해야 읽을 수 있다)
 const SAMPLE = Array.from({ length: 18 }, (_, i) => ({
   id: i + 1,
   name: "김치찌개",
   need: "김치, 돼지고기",
   tags: "#한식 #김치 #쉬움",
   category: "한식",
+  level: "쉬움",
   likes: "999+",
   views: 32,
   image: "/images/recipe-kimchi-stew.png",
 }));
+
+const LEVEL_ORDER = { 쉬움: 0, 보통: 1, 어려움: 2 }; // 쉬운 레시피부터 보여 준다
+
+// 서버 레시피 → 카드 모양
+const fromServer = (r) => ({
+  id: r.id,
+  name: r.title,
+  need: r.ingredients.map((i) => i.name).join(", "),
+  tags: r.tags.map((t) => `#${t}`).join(" "),
+  category: r.cuisine,
+  level: r.level,
+  likes: r.like_count,
+  views: r.view_count,
+  image: r.image_url || "/images/recipe-kimchi-stew.png",
+  remote: !!r.image_url,
+  favorite: r.is_favorite, // 예시 레시피에는 이 값이 없다 (undefined)
+});
+
+// 레시피는 60개뿐이라 한 번에 다 받아 화면에서 나누고 정렬한다 (한 쪽 최대 50개라 쪽을 넘기며 받음)
+// shortcut: 전부 받아 화면에서 정렬, 레시피가 수백 개로 늘면 서버에 ?ordering=level 을 만든다
+async function fetchAllRecipes() {
+  const all = [];
+  for (let page = 1; ; page++) {
+    const data = await api(`/api/recipes/?page_size=50&page=${page}`);
+    all.push(...data.results);
+    if (!data.next) return all;
+  }
+}
 
 const CATEGORIES = ["전체", "한식", "양식", "일식"];
 const SORTS = ["인기순", "추천순", "최신순", "조회순"];
@@ -45,19 +75,59 @@ function RecipesContent({ initialQuery }) {
   const [sort, setSort] = useState(SORTS[0]);
   const [sortOpen, setSortOpen] = useState(false);
   const [pinned, setPinned] = useState([]); // 찜한 레시피 id 목록
+  const [recipes, setRecipes] = useState([]);
+  // 목록이 비었을 때 보여 줄 문구 (받는 중·실패·진짜 없음을 구분한다)
+  const [status, setStatus] = useState("레시피를 불러오는 중이에요…");
+  const [busy, setBusy] = useState([]); // 찜 저장 중인 레시피 id. 끝날 때까지 다시 누를 수 없다
 
-  // 지금은 브라우저(localStorage)에 "pinnedRecipes"로 저장한다. 찜 목록 화면이 이 값을 읽는다
-  // TODO: 백엔드 연결 시 찜 추가·삭제 API 호출로 바꾸고, 좋아요 수도 서버 값으로 맞춘다 (이슈 #16)
+  // 로그인했으면 서버 레시피를, 아니면 예시를 보여 준다 (로그인·로그아웃하면 다시 읽음)
+  useEffect(() => {
+    let latest = 0; // 늦게 도착한 옛 응답(예: 로그아웃 전 요청)은 버린다
+    const load = () => {
+      const mine = ++latest;
+      if (!isLoggedIn()) return setRecipes(SAMPLE);
+      setRecipes([]);
+      setStatus("레시피를 불러오는 중이에요…"); // 렌더 서버가 잠들어 있으면 첫 응답이 30초~1분 걸린다
+      fetchAllRecipes()
+        .then((list) => {
+          if (mine !== latest) return;
+          setRecipes(list.map(fromServer));
+          setStatus("레시피가 없어요.");
+        })
+        .catch((err) => mine === latest && setStatus(err.message));
+    };
+    load();
+    window.addEventListener("auth", load);
+    return () => window.removeEventListener("auth", load);
+  }, []);
+
+  // 로그인하지 않았을 때(예시 레시피)의 찜은 브라우저(localStorage)에 "pinnedRecipes"로 저장한다
   useEffect(() => {
     // 저장된 값은 화면이 처음 그려진 뒤에 읽는다 (서버가 만든 화면과 맞추려고)
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPinned(JSON.parse(localStorage.getItem("pinnedRecipes") ?? "[]"));
   }, []);
 
-  const togglePin = (id) => {
-    const next = pinned.includes(id) ? pinned.filter((p) => p !== id) : [...pinned, id];
-    setPinned(next);
-    localStorage.setItem("pinnedRecipes", JSON.stringify(next));
+  const isPinned = (r) => r.favorite ?? pinned.includes(r.id);
+
+  // 서버 레시피는 POST /api/recipes/{id}/favorite/ 로 찜, DELETE 로 찜 해제 (이슈 #16)
+  const togglePin = async (r) => {
+    if (r.favorite === undefined) {
+      const next = pinned.includes(r.id) ? pinned.filter((p) => p !== r.id) : [...pinned, r.id];
+      setPinned(next);
+      localStorage.setItem("pinnedRecipes", JSON.stringify(next));
+      return;
+    }
+    if (busy.includes(r.id)) return;
+    setBusy((b) => [...b, r.id]); // 저장이 끝나기 전에 또 누르면 결과가 누른 횟수와 어긋나므로 막는다
+    try {
+      await api(`/api/recipes/${r.id}/favorite/`, { method: r.favorite ? "DELETE" : "POST" });
+      setRecipes((list) => list.map((x) => (x.id === r.id ? { ...x, favorite: !r.favorite } : x)));
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setBusy((b) => b.filter((id) => id !== r.id));
+    }
   };
 
   // 정렬 목록이 열려 있을 때 화면 아무 곳이나 누르거나 Esc를 누르면 닫는다
@@ -73,9 +143,11 @@ function RecipesContent({ initialQuery }) {
     };
   }, [sortOpen]);
 
-  const shown = SAMPLE.filter(
-    (r) => (category === "전체" || r.category === category) && r.name.includes(query.trim()),
-  );
+  const shown = recipes
+    .filter(
+      (r) => (category === "전체" || r.category === category) && r.name.includes(query.trim()),
+    )
+    .sort((a, b) => (LEVEL_ORDER[a.level] ?? 9) - (LEVEL_ORDER[b.level] ?? 9)); // 같은 난이도는 받은 순서(id) 그대로
 
   return (
     <>
@@ -174,7 +246,14 @@ function RecipesContent({ initialQuery }) {
                   <Card key={r.id}>
                     {/* 카드 어디를 눌러도 상세 화면으로 간다. 핀 버튼은 이 링크 위에 놓인다 */}
                     <CardLink href={`/recipes/${r.id}`} aria-label={`${r.name} 자세히 보기`} />
-                    <Photo src={r.image} alt={r.name} width={164} height={164} />
+                    {/* 서버 사진은 식약처 주소라 Next 이미지 최적화를 거치지 않고 그대로 띄운다 */}
+                    <Photo
+                      src={r.image}
+                      alt={r.name}
+                      width={164}
+                      height={164}
+                      unoptimized={r.remote}
+                    />
                     <Info>
                       <strong>{r.name}</strong>
                       <p>필요 재료 : {r.need}</p>
@@ -182,12 +261,13 @@ function RecipesContent({ initialQuery }) {
                     </Info>
                     <Pin
                       type="button"
-                      aria-label={pinned.includes(r.id) ? "찜 해제" : "찜하기"}
-                      aria-pressed={pinned.includes(r.id)}
-                      onClick={() => togglePin(r.id)}
+                      aria-label={isPinned(r) ? "찜 해제" : "찜하기"}
+                      aria-pressed={isPinned(r)}
+                      disabled={busy.includes(r.id)}
+                      onClick={() => togglePin(r)}
                     >
                       <Image
-                        src={pinned.includes(r.id) ? "/icons/pin-on.svg" : "/icons/pin.svg"}
+                        src={isPinned(r) ? "/icons/pin-on.svg" : "/icons/pin.svg"}
                         alt=""
                         width={27}
                         height={27}
@@ -199,7 +279,9 @@ function RecipesContent({ initialQuery }) {
                     </Stats>
                   </Card>
                 ))}
-                {shown.length === 0 && <Empty>레시피가 없어요.</Empty>}
+                {shown.length === 0 && (
+                  <Empty role="status">{recipes.length ? "레시피가 없어요." : status}</Empty>
+                )}
               </Grid>
             </Scroll>
           </Inner>
@@ -466,6 +548,14 @@ const Info = styled.div`
     font-weight: 600;
     line-height: 30px;
     letter-spacing: -0.6px;
+  }
+
+  /* 서버 레시피는 재료가 많고 이름이 길 수 있어 한 줄을 넘으면 ...으로 줄인다 */
+  strong,
+  p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   p {
