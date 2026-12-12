@@ -4,10 +4,13 @@ import styled from "@emotion/styled";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import AuthDialog, { PasswordInput, Submit } from "@/components/AuthDialog";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
+import { ErrorText } from "@/app/login/LoginModal";
+import { api, isLoggedIn, logout } from "@/lib/api";
 
-// 지금은 예시 데이터. 백엔드 연결 시 로그인한 사용자 정보로 바꾼다
+// 로그인하지 않았을 때 보여 주는 예시 데이터
 const PROFILE = { name: "요리하는 동우", intro: "요리 초보, 자라나는 새싹, 셰프 지망생" };
 const COOKED = 21;
 const SAVED_INGREDIENTS = 12;
@@ -16,7 +19,7 @@ const EXPIRING = [
   { name: "상추", dday: 2 },
   { name: "계란", dday: 3 },
 ];
-// shortcut: 어떤 id든 같은 김치찌개로 보여 준다. /api/recipes/ 연결 때 실제 목록으로 바꾼다
+// 예시: 어떤 id든 같은 김치찌개로 보여 준다
 const sampleRecipe = (id) => ({
   id,
   name: "김치찌개",
@@ -26,47 +29,198 @@ const sampleRecipe = (id) => ({
   views: 32,
   image: "/images/recipe-kimchi-stew.png",
 });
-// 최근 본 기록은 아직 저장하는 곳이 없어서 예시 5개
 const RECENT = [1, 2, 3, 4, 5].map(sampleRecipe);
 
+// 서버 레시피 → 카드 모양. reaction은 내 좋아요(1)·싫어요(-1)·없음(null)
+const recipeFromServer = (r) => ({
+  id: r.id,
+  name: r.title,
+  need: r.ingredients.map((i) => i.name).join(", "),
+  tags: r.tags.map((t) => `#${t}`).join(" "),
+  likes: r.like_count,
+  views: r.view_count,
+  image: r.image_url || "/images/recipe-kimchi-stew.png",
+  remote: !!r.image_url,
+  reaction: r.my_reaction,
+});
+
+// 재료 중 유통기한이 오늘~3일 뒤인 것 (서버의 "임박" 기준과 같다. 이미 지난 것은 뺀다)
+const expiringOf = (ingredients) => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return ingredients
+    .filter((it) => it.expires_at)
+    .map((it) => {
+      const [y, m, d] = it.expires_at.split("-").map(Number);
+      return { name: it.name, dday: Math.round((new Date(y, m - 1, d) - today) / 86400000) };
+    })
+    .filter((e) => e.dday >= 0 && e.dday <= 3)
+    .sort((a, b) => a.dday - b.dday);
+};
+
+// 찜한 레시피를 끝까지 받는다 (서버는 한 번에 최대 50개라 다음 쪽이 있으면 이어서 받는다)
+async function fetchAllFavorites() {
+  const all = [];
+  for (let page = 1; ; page++) {
+    const data = await api(`/api/favorites/?page_size=50&page=${page}`);
+    all.push(...data.results);
+    if (!data.next) return all;
+  }
+}
+
 const TABS = ["저장한 레시피", "최근 본 레시피"];
-const ACCOUNT_MENU = ["계정 정보 변경", "연동된 소셜 계정", "로그아웃", "회원탈퇴"];
+// 소셜 로그인은 발표 전에는 하지 않기로 해서 "연동된 소셜 계정" 메뉴는 뺐다
+const ACCOUNT_MENU = ["계정 정보 변경", "로그아웃", "회원탈퇴"];
 const PER_PAGE = 4;
 
 export default function MyPage() {
   const [tab, setTab] = useState(TABS[0]);
   const [page, setPage] = useState(1);
   const [pinned, setPinned] = useState([]); // 찜한 레시피 id 목록
-  const [votes, setVotes] = useState({}); // { 레시피id: "like" | "dislike" }
+  const [votes, setVotes] = useState({}); // 예시 레시피의 { 레시피id: 1(좋아요) | -1(싫어요) }
+  // 서버 데이터 (로그인했을 때만, 아니면 null이라 예시를 보여 준다)
+  const [me, setMe] = useState(null);
+  const [favorites, setFavorites] = useState(null);
+  const [recent, setRecent] = useState(null);
+  const [expiring, setExpiring] = useState(EXPIRING);
 
-  // 레시피 찾기 화면과 같은 localStorage "pinnedRecipes"를 읽고 쓴다
+  // 로그인했으면 내 정보(GET /api/me/), 찜(GET /api/favorites/), 최근 본 레시피(GET /api/recent-recipes/),
+  // 내 재료(GET /api/ingredients/, 유통기한 임박용)를 한 번에 받는다
+  useEffect(() => {
+    let latest = 0; // 늦게 도착한 옛 응답은 버린다
+    const load = () => {
+      const mine = ++latest;
+      if (!isLoggedIn()) {
+        setMe(null);
+        setFavorites(null);
+        setRecent(null);
+        return setExpiring(EXPIRING);
+      }
+      Promise.all([
+        api("/api/me/"),
+        fetchAllFavorites(),
+        api("/api/recent-recipes/?page_size=20"),
+        api("/api/ingredients/"),
+      ])
+        .then(([meData, fav, rec, ingredients]) => {
+          if (mine !== latest) return;
+          setMe(meData);
+          setFavorites(fav.map(recipeFromServer));
+          setRecent(rec.results.map(recipeFromServer));
+          setExpiring(expiringOf(ingredients));
+        })
+        .catch((err) => mine === latest && alert(err.message));
+    };
+    load();
+    window.addEventListener("auth", load);
+    return () => window.removeEventListener("auth", load);
+  }, []);
+
+  // 로그인하지 않았을 때(예시)는 레시피 찾기 화면과 같은 localStorage "pinnedRecipes"를 읽고 쓴다
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPinned(JSON.parse(localStorage.getItem("pinnedRecipes") ?? "[]"));
   }, []);
 
-  const togglePin = (id) => {
-    const next = pinned.includes(id) ? pinned.filter((p) => p !== id) : [...pinned, id];
-    setPinned(next);
-    localStorage.setItem("pinnedRecipes", JSON.stringify(next));
+  const [busy, setBusy] = useState([]); // 서버에 저장 중인 버튼 ("pin-3", "vote-3"). 끝날 때까지 다시 누를 수 없다
+  // 저장이 끝나기 전에 또 누르면 같은 찜이 두 번 들어가거나 좋아요 취소가 다시 켜지므로 막는다
+  const once = async (key, work) => {
+    if (busy.includes(key)) return;
+    setBusy((b) => [...b, key]);
+    try {
+      await work();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setBusy((b) => b.filter((k) => k !== key));
+    }
   };
 
-  // TODO: 좋아요·싫어요는 화면에만 표시된다. 백엔드 연결 때 저장 (이슈 #24)
-  const vote = (id, value) => setVotes({ ...votes, [id]: votes[id] === value ? null : value });
+  const isPinned = (id) => (favorites ? favorites.some((f) => f.id === id) : pinned.includes(id));
 
-  const pages = Math.max(1, Math.ceil(pinned.length / PER_PAGE));
+  // 서버 찜은 POST·DELETE /api/recipes/{id}/favorite/ (이슈 #16)
+  const togglePin = async (r) => {
+    // 로그인했는데 처음 불러오기가 실패했으면 이 브라우저에 대신 저장하지 않는다
+    if (isLoggedIn() && !favorites) return alert(NOT_LOADED);
+    if (!favorites) {
+      const next = pinned.includes(r.id) ? pinned.filter((p) => p !== r.id) : [...pinned, r.id];
+      setPinned(next);
+      localStorage.setItem("pinnedRecipes", JSON.stringify(next));
+      return;
+    }
+    const on = !isPinned(r.id);
+    once(`pin-${r.id}`, async () => {
+      await api(`/api/recipes/${r.id}/favorite/`, { method: on ? "POST" : "DELETE" });
+      setFavorites((list) => (on ? [r, ...list] : list.filter((f) => f.id !== r.id)));
+    });
+  };
+
+  // 좋아요(1)·싫어요(-1). 같은 걸 한 번 더 누르면 취소
+  // 서버 레시피는 PUT /api/recipes/{id}/reaction/ {"value"} 로 저장, 취소는 DELETE (이슈 #24)
+  const reactionOf = (r) => (recent ? r.reaction : votes[r.id]);
+  const vote = async (r, value) => {
+    const next = reactionOf(r) === value ? null : value;
+    if (isLoggedIn() && !recent) return alert(NOT_LOADED);
+    if (!recent) return setVotes({ ...votes, [r.id]: next });
+    once(`vote-${r.id}`, async () => {
+      const path = `/api/recipes/${r.id}/reaction/`;
+      await (next
+        ? api(path, { method: "PUT", body: { value } })
+        : api(path, { method: "DELETE" }));
+      setRecent((list) => list.map((x) => (x.id === r.id ? { ...x, reaction: next } : x)));
+    });
+  };
+
+  // 닉네임(20자)·소개(100자)를 PATCH /api/me/ 로 바꾼다
+  const editProfile = async () => {
+    if (!me) return alert("로그인하면 프로필을 바꿀 수 있어요.");
+    // shortcut: 브라우저 기본 입력창을 쓴다. 프로필 수정 화면 시안이 나오면 바꾼다
+    const nickname = prompt("닉네임 (20자까지)", me.nickname);
+    if (nickname === null) return; // 취소
+    if (!nickname.trim()) return alert("닉네임을 입력해 주세요."); // 비우면 이름 자리가 빈다
+    const bio = prompt("한 줄 소개 (100자까지)", me.bio);
+    if (bio === null) return;
+    try {
+      setMe(
+        await api("/api/me/", {
+          method: "PATCH",
+          body: { nickname: nickname.trim(), bio: bio.trim() },
+        }),
+      );
+    } catch (err) {
+      alert(err.message); // 너무 길면 서버가 400으로 안내
+    }
+  };
+
+  // 비밀번호를 받는 창 ("change" 비밀번호 변경, "delete" 회원탈퇴, null 닫힘)
+  const [passwordMode, setPasswordMode] = useState(null);
+
+  // 오른쪽 계정 메뉴
+  const accountAction = (menu) => {
+    if (!isLoggedIn()) {
+      alert("로그인이 필요해요. 오른쪽 위 프로필 아이콘을 눌러 로그인해 주세요.");
+    } else if (menu === "로그아웃") {
+      if (confirm("로그아웃할까요?")) logout();
+    } else {
+      setPasswordMode(menu === "회원탈퇴" ? "delete" : "change");
+    }
+  };
+
+  const allSaved = favorites ?? pinned.map(sampleRecipe);
+  const pages = Math.max(1, Math.ceil(allSaved.length / PER_PAGE));
   const current = Math.min(page, pages); // 찜을 풀어 페이지가 줄면 마지막 페이지로
-  const saved = pinned.slice((current - 1) * PER_PAGE, current * PER_PAGE).map(sampleRecipe);
+  const saved = allSaved.slice((current - 1) * PER_PAGE, current * PER_PAGE);
 
-  const pinButton = (id, size) => (
+  const pinButton = (r, size) => (
     <PinButton
       type="button"
-      aria-label={pinned.includes(id) ? "찜 해제" : "찜하기"}
-      aria-pressed={pinned.includes(id)}
-      onClick={() => togglePin(id)}
+      aria-label={isPinned(r.id) ? "찜 해제" : "찜하기"}
+      aria-pressed={isPinned(r.id)}
+      disabled={busy.includes(`pin-${r.id}`)}
+      onClick={() => togglePin(r)}
     >
       <Image
-        src={pinned.includes(id) ? "/icons/pin-on.svg" : "/icons/pin.svg"}
+        src={isPinned(r.id) ? "/icons/pin-on.svg" : "/icons/pin.svg"}
         alt=""
         width={size}
         height={size}
@@ -82,28 +236,31 @@ export default function MyPage() {
           <ProfileCard>
             <Image src="/icons/profile-avatar.svg" alt="" width={164} height={164} />
             <Profile>
-              <h1>{PROFILE.name}</h1>
-              <p>{PROFILE.intro}</p>
-              {/* TODO: 프로필 수정 화면이 생기면 연결 */}
-              <button type="button">프로필 수정</button>
+              <h1>{me ? me.nickname : PROFILE.name}</h1>
+              <p>
+                {me ? me.bio || "아직 소개가 없어요. 프로필 수정에서 써 보세요." : PROFILE.intro}
+              </p>
+              <button type="button" onClick={editProfile}>
+                프로필 수정
+              </button>
             </Profile>
             <Stats>
               <Stat>
                 <span>만든 요리</span>
                 <p>
-                  <strong>{COOKED}</strong> 개
+                  <strong>{me ? me.cooked_count : COOKED}</strong> 개
                 </p>
               </Stat>
               <Stat>
                 <span>저장한 레시피</span>
                 <p>
-                  <strong>{pinned.length}</strong> 개
+                  <strong>{allSaved.length}</strong> 개
                 </p>
               </Stat>
               <Stat $dark>
                 <span>이번 달 아낀 재료</span>
                 <p>
-                  <strong>{SAVED_INGREDIENTS}개</strong>
+                  <strong>{me ? me.saved_ingredients_count : SAVED_INGREDIENTS}개</strong>
                 </p>
               </Stat>
             </Stats>
@@ -132,13 +289,19 @@ export default function MyPage() {
                   {saved.map((r) => (
                     <Card key={r.id}>
                       <CardLink href={`/recipes/${r.id}`} aria-label={`${r.name} 자세히 보기`} />
-                      <Photo src={r.image} alt={r.name} width={164} height={164} />
+                      <Photo
+                        src={r.image}
+                        alt={r.name}
+                        width={164}
+                        height={164}
+                        unoptimized={r.remote} // 서버 사진은 식약처 주소라 그대로 띄운다
+                      />
                       <Info>
                         <strong>{r.name}</strong>
                         <p>필요 재료 : {r.need}</p>
                         <small>{r.tags}</small>
                       </Info>
-                      <CardPin>{pinButton(r.id, 27)}</CardPin>
+                      <CardPin>{pinButton(r, 27)}</CardPin>
                       <CardStats>
                         <span>좋아요 수 {r.likes}</span>
                         <span>조회수 {r.views}</span>
@@ -176,23 +339,30 @@ export default function MyPage() {
               </>
             ) : (
               <Recent>
-                {RECENT.map((r) => (
+                {(recent ?? RECENT).map((r) => (
                   <Row key={r.id}>
                     <CardLink href={`/recipes/${r.id}`} aria-label={`${r.name} 자세히 보기`} />
-                    <RowPhoto src={r.image} alt={r.name} width={169} height={169} />
+                    <RowPhoto
+                      src={r.image}
+                      alt={r.name}
+                      width={169}
+                      height={169}
+                      unoptimized={r.remote}
+                    />
                     <h2>{r.name}</h2>
                     <Chip>{r.need}</Chip>
                     <small>{r.tags}</small>
-                    <RowPin>{pinButton(r.id, 40)}</RowPin>
+                    <RowPin>{pinButton(r, 40)}</RowPin>
                     <Vote
                       type="button"
                       aria-label="좋아요"
-                      aria-pressed={votes[r.id] === "like"}
-                      onClick={() => vote(r.id, "like")}
+                      aria-pressed={reactionOf(r) === 1}
+                      disabled={busy.includes(`vote-${r.id}`)}
+                      onClick={() => vote(r, 1)}
                       style={{ right: 116 }}
                     >
                       <Image
-                        src={votes[r.id] === "like" ? "/icons/like-on.svg" : "/icons/like.svg"}
+                        src={reactionOf(r) === 1 ? "/icons/like-on.svg" : "/icons/like.svg"}
                         alt=""
                         width={40}
                         height={40}
@@ -201,14 +371,13 @@ export default function MyPage() {
                     <Vote
                       type="button"
                       aria-label="싫어요"
-                      aria-pressed={votes[r.id] === "dislike"}
-                      onClick={() => vote(r.id, "dislike")}
+                      aria-pressed={reactionOf(r) === -1}
+                      disabled={busy.includes(`vote-${r.id}`)}
+                      onClick={() => vote(r, -1)}
                       style={{ right: 55 }}
                     >
                       <Image
-                        src={
-                          votes[r.id] === "dislike" ? "/icons/dislike-on.svg" : "/icons/dislike.svg"
-                        }
+                        src={reactionOf(r) === -1 ? "/icons/dislike-on.svg" : "/icons/dislike.svg"}
                         alt=""
                         width={33}
                         height={33}
@@ -217,6 +386,12 @@ export default function MyPage() {
                     <Dots aria-hidden />
                   </Row>
                 ))}
+                {recent?.length === 0 && (
+                  <Empty>
+                    최근 본 레시피가 없어요. <Link href="/recipes">레시피 찾기</Link>에서 레시피를
+                    열어 보세요.
+                  </Empty>
+                )}
               </Recent>
             )}
           </Left>
@@ -224,32 +399,124 @@ export default function MyPage() {
           <Side>
             <SideTitle>
               <h2>유통기한 임박</h2>
-              <span>{EXPIRING.length}</span>
+              <span>{expiring.length}</span>
             </SideTitle>
             <Expiring>
-              {EXPIRING.map((e) => (
-                <li key={e.name}>
+              {expiring.map((e, i) => (
+                <li key={`${e.name}-${i}`}>
                   {e.name}
                   <DDay>D-{e.dday}</DDay>
                 </li>
               ))}
             </Expiring>
             <FridgeLink href="/fridge">내 냉장고</FridgeLink>
-            {/* TODO: 로그인 연결 후 각 메뉴 동작 연결 */}
             <Account>
               {ACCOUNT_MENU.map((m) => (
                 <li key={m}>
-                  <button type="button">{m}</button>
+                  <button type="button" onClick={() => accountAction(m)}>
+                    {m}
+                  </button>
                 </li>
               ))}
             </Account>
           </Side>
         </Body>
       </main>
+      {/* 열 때마다 새로 그려서, Esc로 닫았을 때 입력한 비밀번호가 다음에 남아 있지 않게 한다 */}
+      <PasswordDialog
+        key={passwordMode ?? "closed"}
+        mode={passwordMode}
+        onClose={() => setPasswordMode(null)}
+      />
       <Footer />
     </>
   );
 }
+
+const NOT_LOADED = "내 정보를 아직 불러오지 못했어요. 새로고침해 주세요.";
+
+// 비밀번호 변경·회원탈퇴 창. 로그인 창과 같은 틀(AuthDialog)이라 입력한 비밀번호가 가려진다
+function PasswordDialog({ mode, onClose }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const close = () => {
+    setError(""); // 다시 열면 지난 안내가 남지 않게
+    onClose();
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const { password, next, again } = form.elements;
+    if (mode === "change" && next.value !== again.value) {
+      return setError("새 비밀번호가 서로 달라요.");
+    }
+    setBusy(true);
+    try {
+      if (mode === "change") {
+        // POST /api/me/password/ → 204. 지금 비밀번호가 틀리거나 새 비밀번호가 규칙에 안 맞으면 400 안내
+        await api("/api/me/password/", {
+          method: "POST",
+          body: { old_password: password.value, new_password: next.value },
+        });
+        alert("비밀번호를 바꿨어요.");
+      } else {
+        // DELETE /api/me/ → 204. 비밀번호가 틀리면 400. 내 재료·찜 기록도 같이 지워진다
+        await api("/api/me/", { method: "DELETE", body: { password: password.value } });
+        logout();
+        alert("탈퇴했어요.");
+      }
+      form.reset();
+      close();
+    } catch (err) {
+      setError(err.message); // 1분에 5번 넘게 틀리면 서버가 429로 막는다
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changing = mode === "change";
+  return (
+    <AuthDialog open={!!mode} onClose={close} labelledBy="password-title">
+      <h2 id="password-title">{changing ? "비밀번호 변경" : "회원탈퇴"}</h2>
+      <DialogText>
+        {changing
+          ? "지금 비밀번호와 새 비밀번호를 입력해 주세요."
+          : "탈퇴하면 내 재료·찜·기록이 모두 지워지고 되돌릴 수 없어요."}
+      </DialogText>
+      <PasswordForm onSubmit={submit}>
+        <label htmlFor="pw-now">{changing ? "지금 비밀번호" : "비밀번호"}</label>
+        <PasswordInput id="pw-now" name="password" autoComplete="current-password" />
+        {changing && (
+          <>
+            <label htmlFor="pw-next">새 비밀번호</label>
+            <PasswordInput id="pw-next" name="next" autoComplete="new-password" />
+            <label htmlFor="pw-again">새 비밀번호 확인</label>
+            <PasswordInput id="pw-again" name="again" autoComplete="new-password" />
+          </>
+        )}
+        <Submit type="submit" disabled={busy}>
+          {changing ? "비밀번호 바꾸기" : "탈퇴하기"}
+        </Submit>
+        <ErrorText role="alert">{error}</ErrorText>
+      </PasswordForm>
+    </AuthDialog>
+  );
+}
+
+const DialogText = styled.p`
+  margin-top: 12px;
+  color: var(--color-gray-500);
+  font-size: 20px;
+`;
+
+const PasswordForm = styled.form`
+  margin-top: 40px;
+
+  label {
+    margin-top: 24px;
+  }
+`;
 
 // 피그마 MYPAGER 5 / 5-1 (1920px 기준)
 const Banner = styled.section`
