@@ -422,7 +422,12 @@ export default function MyPage() {
           </Side>
         </Body>
       </main>
-      <PasswordDialog mode={passwordMode} onClose={() => setPasswordMode(null)} />
+      {/* 열 때마다 새로 그려서, Esc로 닫았을 때 입력한 비밀번호가 다음에 남아 있지 않게 한다 */}
+      <PasswordDialog
+        key={passwordMode ?? "closed"}
+        mode={passwordMode}
+        onClose={() => setPasswordMode(null)}
+      />
       <Footer />
     </>
   );
