@@ -1,35 +1,36 @@
 "use client";
 
 import styled from "@emotion/styled";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api, isLoggedIn } from "@/lib/api";
 
-// 2·3번 설문은 디자인만 있다. question과 options 문구를 채워 넣으면 화면에 나온다
+// 보기는 위에서부터 0~3점 (서버 설문 experience·knife·time 값). 질문·보기 문구는 처음 정한 원문(백엔드 Survey 모델)을 그대로 쓴다
 const STEPS = [
   {
-    question: "요리 실력은 어느 정도인가요?",
+    question: "요리를 얼마나 해봤나요?",
     options: [
-      { title: "완전 초보", desc: "라면,계란후라이 정도" },
-      { title: "기본은 해요", desc: "볶음밥, 찌개 몇 가지" },
-      { title: "꽤 잘해요", desc: "레시피 보면 대부분 가능" },
-      { title: "자신 있어요", desc: "레시피 없이도 가능" },
+      { title: "완전 처음이에요", desc: "" },
+      { title: "요리를 해본 경험을 한 손으로 표시할 수 있어요", desc: "" },
+      { title: "그래도 음식좀 한다는 소리 들어봤어요", desc: "" },
+      { title: "완전 요리사에요", desc: "" },
     ],
   },
   {
-    question: "",
+    question: "재료들을 손질할 줄 아나요?",
     options: [
-      { title: "", desc: "" },
-      { title: "", desc: "" },
-      { title: "", desc: "" },
-      { title: "", desc: "" },
+      { title: "완전 처음이에요", desc: "" },
+      { title: "가위정도는 쓸 줄 알아요", desc: "" },
+      { title: "칼질 좀 잘한다는 소리 들어봤어요", desc: "" },
+      { title: "완전 사무라이에요", desc: "" },
     ],
   },
   {
-    question: "",
+    question: "어느정도의 조리시간을 생각하고 있나요?",
     options: [
-      { title: "", desc: "" },
-      { title: "", desc: "" },
-      { title: "", desc: "" },
-      { title: "", desc: "" },
+      { title: "20분 이하", desc: "" },
+      { title: "30분 이하", desc: "" },
+      { title: "40분 이하", desc: "" },
+      { title: "1시간 이상", desc: "" },
     ],
   },
 ];
@@ -38,17 +39,48 @@ export default function Survey() {
   const [step, setStep] = useState(0);
   // 단계마다 고른 선택지 번호 (안 골랐으면 null)
   const [answers, setAnswers] = useState(STEPS.map(() => null));
+  const [saving, setSaving] = useState(false);
   const current = STEPS[step];
   const isLast = step === STEPS.length - 1;
 
+  // 이미 설문했으면 GET /api/survey/ 로 지난 답을 받아 골라 둔다 (아직 안 했으면 서버가 404)
+  useEffect(() => {
+    let latest = 0; // 계정을 빠르게 바꿨을 때 늦게 온 이전 계정 답은 버린다
+    const load = () => {
+      const mine = ++latest;
+      setAnswers(STEPS.map(() => null));
+      if (!isLoggedIn()) return;
+      api("/api/survey/")
+        .then((s) => mine === latest && setAnswers([s.experience, s.knife, s.time]))
+        .catch(() => {}); // 404(설문 전)나 연결 실패면 빈 설문 그대로
+    };
+    load();
+    window.addEventListener("auth", load);
+    return () => window.removeEventListener("auth", load);
+  }, []);
+
   const choose = (i) => setAnswers((a) => a.map((v, s) => (s === step ? i : v)));
 
-  const next = () => {
-    if (isLast) {
-      // TODO: 백엔드 연결 시 answers 전송
-      return;
+  // 마지막에 PUT /api/survey/ 로 답을 보내면 서버가 추천 난이도(쉬움·보통·어려움)를 정해 돌려준다
+  // 이 난이도는 메인 추천 레시피(/api/recommendations/)에 쓰인다
+  const next = async () => {
+    if (!isLast) return setStep(step + 1);
+    if (answers.includes(null)) return alert("모든 질문에 답해 주세요.");
+    if (!isLoggedIn()) return alert("로그인하면 설문 결과를 저장할 수 있어요.");
+    setSaving(true); // 저장 중에 완료를 또 눌러 두 번 저장되지 않게
+    try {
+      const [experience, knife, time] = answers;
+      const { level } = await api("/api/survey/", {
+        method: "PUT",
+        body: { experience, knife, time },
+      });
+      window.dispatchEvent(new Event("survey")); // 메인 추천 사진이 새 난이도로 다시 불러오게 알린다
+      alert(`설문을 저장했어요. 추천 난이도는 "${level}"이에요.`);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSaving(false);
     }
-    setStep(step + 1);
   };
 
   return (
@@ -85,7 +117,8 @@ export default function Survey() {
         <BackButton type="button" onClick={() => setStep(step - 1)} disabled={step === 0}>
           이전
         </BackButton>
-        <NextButton type="button" onClick={next}>
+        {/* 보기를 골라야 넘어갈 수 있다 */}
+        <NextButton type="button" onClick={next} disabled={answers[step] === null || saving}>
           {isLast ? "완료" : "다음"}
         </NextButton>
       </Buttons>
