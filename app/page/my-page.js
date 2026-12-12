@@ -46,7 +46,7 @@ async function fetchAllFavorites() {
   }
 }
 
-const TABS = ["저장한 레시피", "최근 본 레시피"];
+const TABS = ["저장한 레시피", "최근 본 레시피", "완성한 요리"];
 // 소셜 로그인은 발표 전에는 하지 않기로 해서 "연동된 소셜 계정" 메뉴는 뺐다
 const ACCOUNT_MENU = ["계정 정보 변경", "로그아웃", "회원탈퇴"];
 const PER_PAGE = 4;
@@ -91,6 +91,7 @@ function MyPageContent() {
   const [me, setMe] = useState(null);
   const [favorites, setFavorites] = useState(null);
   const [recent, setRecent] = useState(null);
+  const [cooked, setCooked] = useState(null);
   const [expiring, setExpiring] = useState([]);
 
   // 로그인했으면 내 정보(GET /api/me/), 찜(GET /api/favorites/), 최근 본 레시피(GET /api/recent-recipes/),
@@ -103,19 +104,22 @@ function MyPageContent() {
         setMe(null);
         setFavorites(null);
         setRecent(null);
+        setCooked(null);
         return setExpiring([]);
       }
       Promise.all([
         api("/api/me/"),
         fetchAllFavorites(),
         api("/api/recent-recipes/?page_size=20"),
+        api("/api/cooked-recipes/?page_size=50"), // 만든 순, 같은 레시피는 한 번만
         api("/api/ingredients/"),
       ])
-        .then(([meData, fav, rec, ingredients]) => {
+        .then(([meData, fav, rec, done, ingredients]) => {
           if (mine !== latest) return;
           setMe(meData);
           setFavorites(fav.map(recipeFromServer));
           setRecent(rec.results.map(recipeFromServer));
+          setCooked(done.results.map(recipeFromServer));
           setExpiring(expiringOf(ingredients));
         })
         .catch((err) => mine === latest && alert(err.message));
@@ -328,6 +332,29 @@ function MyPageContent() {
                   </button>
                 </Pager>
               </>
+            ) : tab === TABS[2] ? (
+              <Recent>
+                {(cooked ?? []).map((r) => (
+                  <Row key={r.id}>
+                    <CardLink href={`/recipes/${r.id}`} aria-label={`${r.name} 자세히 보기`} />
+                    <RowPhoto
+                      src={r.image}
+                      alt={r.name}
+                      width={169}
+                      height={169}
+                      unoptimized={r.remote}
+                    />
+                    <h2>{r.name}</h2>
+                    <Chip>{r.need}</Chip>
+                    <small>{r.tags}</small>
+                  </Row>
+                ))}
+                {cooked?.length === 0 && (
+                  <Empty>
+                    완성한 요리가 없어요. 레시피 화면에서 <b>요리 완성</b>을 누르면 여기에 모여요.
+                  </Empty>
+                )}
+              </Recent>
             ) : (
               <Recent>
                 {(recent ?? RECENT).map((r) => (
