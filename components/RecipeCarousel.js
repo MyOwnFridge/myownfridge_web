@@ -2,10 +2,11 @@
 
 import styled from "@emotion/styled";
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api, isLoggedIn } from "@/lib/api";
 
-// 지금은 예시 사진. 백엔드 연결 시 /api/recipes/ 에서 받은 목록으로 바꾼다
-const RECIPES = [
+// 로그인하지 않았거나 추천할 레시피가 없을 때 보여 주는 예시 사진
+const SAMPLE = [
   { id: 1, name: "김치볶음밥", image: "/images/food-1.png" },
   { id: 2, name: "크림 파스타", image: "/images/food-2.png" },
   { id: 3, name: "제육볶음", image: "/images/food-3.png" },
@@ -25,9 +26,36 @@ const STEP = CARD_W + GAP; // 사진 한 장 넘길 때 움직이는 거리
 const SIDE = 4; // 가운데 사진 양옆으로 몇 장씩 그릴지 (화면 밖 한 장까지)
 
 export default function RecipeCarousel() {
+  const [recipes, setRecipes] = useState(SAMPLE);
+
+  // 로그인했으면 GET /api/recommendations/ 로 내 냉장고 재료와 많이 겹치는 레시피를 받는다
+  // (설문을 했으면 내 난이도 이하만 온다). 냉장고가 비어 추천이 없으면 예시를 그대로 둔다
+  useEffect(() => {
+    let latest = 0; // 늦게 도착한 옛 응답은 버린다
+    const load = () => {
+      const mine = ++latest;
+      if (!isLoggedIn()) return setRecipes(SAMPLE);
+      api("/api/recommendations/")
+        .then((data) => {
+          if (mine !== latest) return;
+          const list = data.results.map((r) => ({
+            id: r.id,
+            name: r.title,
+            image: r.image_url || "/images/food-1.png",
+            remote: !!r.image_url,
+          }));
+          setRecipes(list.length ? list : SAMPLE);
+        })
+        .catch(() => mine === latest && setRecipes(SAMPLE)); // 메인 화면이라 오류 창 없이 예시를 보여 준다
+    };
+    load();
+    window.addEventListener("auth", load);
+    return () => window.removeEventListener("auth", load);
+  }, []);
+
   // 넘긴 횟수. 끝이 없어서 계속 커지거나 작아지고, 몇 번째 사진인지는 개수로 나눈 나머지로 구한다
   const [pos, setPos] = useState(0);
-  const n = RECIPES.length;
+  const n = recipes.length;
   const wrap = (k) => ((k % n) + n) % n; // 마지막 다음은 다시 첫 사진 (0 ~ n-1)
   const offsets = Array.from({ length: SIDE * 2 + 1 }, (_, i) => i - SIDE);
 
@@ -38,10 +66,17 @@ export default function RecipeCarousel() {
         <List style={{ transform: `translateX(${-pos * STEP - CARD_W / 2}px)` }}>
           {offsets.map((o) => {
             const k = pos + o; // 줄에서의 자리. key로 써서 넘길 때 사진이 미끄러지듯 움직인다
-            const r = RECIPES[wrap(k)];
+            const r = recipes[wrap(k)];
             return (
               <li key={k} style={{ left: k * STEP }} aria-hidden={o !== 0}>
-                <Image src={r.image} alt={r.name} width={CARD_W} height={600} priority={k === 0} />
+                <Image
+                  src={r.image}
+                  alt={r.name}
+                  width={CARD_W}
+                  height={600}
+                  priority={k === 0}
+                  unoptimized={r.remote} // 서버 사진은 식약처 주소라 그대로 띄운다
+                />
               </li>
             );
           })}

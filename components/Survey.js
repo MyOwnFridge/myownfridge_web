@@ -2,8 +2,9 @@
 
 import styled from "@emotion/styled";
 import { useState } from "react";
+import { api, isLoggedIn } from "@/lib/api";
 
-// 2·3번 설문은 디자인만 있다. question과 options 문구를 채워 넣으면 화면에 나온다
+// 보기는 위에서부터 0~3점 (서버 설문 experience·knife·time 값). 2·3번 문구는 백엔드 Survey 모델의 보기를 옮겼다
 const STEPS = [
   {
     question: "요리 실력은 어느 정도인가요?",
@@ -15,21 +16,21 @@ const STEPS = [
     ],
   },
   {
-    question: "",
+    question: "재료들을 손질할 줄 아나요?",
     options: [
-      { title: "", desc: "" },
-      { title: "", desc: "" },
-      { title: "", desc: "" },
-      { title: "", desc: "" },
+      { title: "완전 처음이에요", desc: "" },
+      { title: "가위 정도는 써요", desc: "" },
+      { title: "칼질 좀 해요", desc: "" },
+      { title: "완전 사무라이에요", desc: "" },
     ],
   },
   {
-    question: "",
+    question: "조리 시간은 어느 정도 생각하나요?",
     options: [
-      { title: "", desc: "" },
-      { title: "", desc: "" },
-      { title: "", desc: "" },
-      { title: "", desc: "" },
+      { title: "20분 이하", desc: "" },
+      { title: "30분 이하", desc: "" },
+      { title: "40분 이하", desc: "" },
+      { title: "1시간 이상", desc: "" },
     ],
   },
 ];
@@ -43,12 +44,22 @@ export default function Survey() {
 
   const choose = (i) => setAnswers((a) => a.map((v, s) => (s === step ? i : v)));
 
-  const next = () => {
-    if (isLast) {
-      // TODO: 백엔드 연결 시 answers 전송
-      return;
+  // 마지막에 PUT /api/survey/ 로 답을 보내면 서버가 추천 난이도(쉬움·보통·어려움)를 정해 돌려준다
+  // 이 난이도는 메인 추천 레시피(/api/recommendations/)에 쓰인다
+  const next = async () => {
+    if (!isLast) return setStep(step + 1);
+    if (answers.includes(null)) return alert("모든 질문에 답해 주세요.");
+    if (!isLoggedIn()) return alert("로그인하면 설문 결과를 저장할 수 있어요.");
+    try {
+      const [experience, knife, time] = answers;
+      const { level } = await api("/api/survey/", {
+        method: "PUT",
+        body: { experience, knife, time },
+      });
+      alert(`설문을 저장했어요. 추천 난이도는 "${level}"이에요.`);
+    } catch (err) {
+      alert(err.message);
     }
-    setStep(step + 1);
   };
 
   return (
