@@ -130,13 +130,6 @@ function RecipesContent({ initialQuery }) {
     }
   };
 
-  // 레시피 카드를 누르면 "만들었어요"로 친다: POST /api/recipes/{id}/cooked/
-  // (만든 요리가 1 늘고, 유통기한이 7일 안인 내 재료를 쓰는 레시피면 아낀 재료도 늘어난다)
-  // 기록이 실패해도 상세 화면으로는 그대로 간다
-  const cooked = (id) => {
-    if (isLoggedIn()) api(`/api/recipes/${id}/cooked/`, { method: "POST" }).catch(() => {});
-  };
-
   // 정렬 목록이 열려 있을 때 화면 아무 곳이나 누르거나 Esc를 누르면 닫는다
   useEffect(() => {
     if (!sortOpen) return;
@@ -252,11 +245,7 @@ function RecipesContent({ initialQuery }) {
                 {shown.map((r) => (
                   <Card key={r.id}>
                     {/* 카드 어디를 눌러도 상세 화면으로 간다. 핀 버튼은 이 링크 위에 놓인다 */}
-                    <CardLink
-                      href={`/recipes/${r.id}`}
-                      aria-label={`${r.name} 자세히 보기`}
-                      onClick={() => cooked(r.id)}
-                    />
+                    <CardLink href={`/recipes/${r.id}`} aria-label={`${r.name} 자세히 보기`} />
                     {/* 서버 사진은 식약처 주소라 Next 이미지 최적화를 거치지 않고 그대로 띄운다 */}
                     <Photo
                       src={r.image}

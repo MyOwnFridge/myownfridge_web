@@ -59,6 +59,8 @@ function RecipeDetail() {
   const [recipe, setRecipe] = useState(SAMPLE); // 서버에서 받는 중이면 null
   const [error, setError] = useState(""); // 불러오지 못했을 때 화면에 보여 줄 안내
   const [saving, setSaving] = useState(false); // 찜 저장 중에는 다시 누를 수 없다
+  const [cooking, setCooking] = useState(false); // "요리 완성" 저장 중에는 다시 누를 수 없다
+  const [done, setDone] = useState(null); // 요리를 완성했으면 { count: 지금까지 만든 요리 수 }
 
   // 로그인했으면 GET /api/recipes/{id}/ 로 레시피를 받고, POST .../view/ 로 조회수·최근 본 기록을 남긴다
   useEffect(() => {
@@ -66,6 +68,7 @@ function RecipeDetail() {
     const load = () => {
       const mine = ++latest;
       setError("");
+      setDone(null); // 다른 레시피로 가거나 로그인·로그아웃하면 지난 완성 안내를 지운다
       if (!isLoggedIn()) return setRecipe(SAMPLE);
       setRecipe(null);
       api(`/api/recipes/${id}/`)
@@ -111,6 +114,22 @@ function RecipeDetail() {
     const next = list.includes(id) ? list.filter((p) => p !== id) : [...list, id];
     localStorage.setItem("pinnedRecipes", JSON.stringify(next));
     setPinned(!pinned);
+  };
+
+  // "요리 완성": POST /api/recipes/{id}/cooked/ 로 만든 요리를 1 늘린다. 마이페이지의 "만든 요리"가 이 숫자다
+  // 로그인하지 않았으면 로그인 창을 띄운다 (헤더가 "login-required" 신호를 받아 연다)
+  const finish = async () => {
+    if (!isLoggedIn()) return window.dispatchEvent(new Event("login-required"));
+    if (cooking) return;
+    setCooking(true);
+    try {
+      const result = await api(`/api/recipes/${id}/cooked/`, { method: "POST" });
+      setDone({ count: result.cooked_count });
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setCooking(false);
+    }
   };
 
   const isPinned = recipe?.favorite ?? pinned;
@@ -219,6 +238,17 @@ function RecipeDetail() {
                       </li>
                     ))}
                   </ol>
+                  <Finish>
+                    <FinishButton type="button" disabled={cooking} onClick={finish}>
+                      요리 완성
+                    </FinishButton>
+                    {done && (
+                      <FinishMessage role="status">
+                        <strong>요리를 완성했어요!</strong>
+                        <span>지금까지 {done.count}개의 요리를 만들었어요</span>
+                      </FinishMessage>
+                    )}
+                  </Finish>
                 </Steps>
               </Recipe>
             </>
@@ -465,6 +495,52 @@ const Steps = styled.div`
     font-size: 24px;
     line-height: 30px;
     letter-spacing: -0.6px;
+  }
+`;
+
+// 조리 순서 맨 아래: "요리 완성" 버튼과 완성 안내
+const Finish = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  margin-top: 60px;
+`;
+
+const FinishButton = styled.button`
+  flex-shrink: 0;
+  width: 239px;
+  height: 64px;
+  border: none;
+  border-radius: 999px;
+  background: var(--color-main);
+  color: #fff;
+  font: inherit;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+`;
+
+const FinishMessage = styled.p`
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  strong {
+    color: var(--color-main);
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.7px;
+  }
+
+  span {
+    color: var(--color-gray-500);
+    font-size: 20px;
   }
 `;
 
