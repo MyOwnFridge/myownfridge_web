@@ -3,8 +3,8 @@
 import styled from "@emotion/styled";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import LoginModal from "@/app/login/LoginModal";
 import SignupModal from "@/app/signup/SignupModal";
 import { isLoggedIn, logout } from "@/lib/api";
@@ -16,6 +16,8 @@ const MENU = [
   { label: "마이페이지", href: "/mypage" },
 ];
 
+const LOGIN_ONLY = ["/mypage"]; // 로그인해야 들어갈 수 있는 화면
+
 export const HEADER_HEIGHT = 141;
 
 export default function Header() {
@@ -23,14 +25,28 @@ export default function Header() {
   const [auth, setAuth] = useState(null); // 열린 창: null(없음) / "login" / "signup"
   const [loggedIn, setLoggedIn] = useState(false);
   const pathname = usePathname();
+  const router = useRouter();
+  const goAfterLogin = useRef(null); // 로그인이 필요한 메뉴를 눌렀으면, 로그인에 성공한 뒤 그리로 간다
 
   // 로그인·로그아웃할 때마다(lib/api.js가 "auth" 신호를 보냄) 아이콘 상태를 맞춘다
+  // "login-required" 신호(로그인 안 하고 주소로 바로 들어온 화면이 보냄)를 받으면 로그인 창을 연다
   useEffect(() => {
-    const sync = () => setLoggedIn(isLoggedIn());
+    const sync = () => {
+      setLoggedIn(isLoggedIn());
+      if (isLoggedIn() && goAfterLogin.current) {
+        router.push(goAfterLogin.current);
+        goAfterLogin.current = null;
+      }
+    };
+    const needLogin = () => setAuth("login");
     sync();
     window.addEventListener("auth", sync);
-    return () => window.removeEventListener("auth", sync);
-  }, []);
+    window.addEventListener("login-required", needLogin);
+    return () => {
+      window.removeEventListener("auth", sync);
+      window.removeEventListener("login-required", needLogin);
+    };
+  }, [router]);
 
   useEffect(() => {
     let lastY = window.scrollY;
@@ -65,6 +81,13 @@ export default function Header() {
               key={m.href}
               href={m.href}
               aria-current={pathname === m.href ? "page" : undefined}
+              onClick={(e) => {
+                if (LOGIN_ONLY.includes(m.href) && !loggedIn) {
+                  e.preventDefault(); // 로그인 전에는 이동하지 않고 로그인 창을 띄운다
+                  goAfterLogin.current = m.href;
+                  setAuth("login");
+                }
+              }}
             >
               {m.label}
             </Link>
@@ -85,12 +108,18 @@ export default function Header() {
         {/* 창은 화면 맨 위 층(top layer)에 떠서 헤더 안에 있어도 화면 가운데에 보인다 */}
         <LoginModal
           open={auth === "login"}
-          onClose={() => setAuth(null)}
+          onClose={() => {
+            goAfterLogin.current = null; // 로그인하지 않고 닫으면 가려던 곳도 잊는다
+            setAuth(null);
+          }}
           onSignup={() => setAuth("signup")}
         />
         <SignupModal
           open={auth === "signup"}
-          onClose={() => setAuth(null)}
+          onClose={() => {
+            goAfterLogin.current = null;
+            setAuth(null);
+          }}
           onDone={() => setAuth("login")}
         />
       </Inner>
