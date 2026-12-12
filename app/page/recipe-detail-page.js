@@ -38,7 +38,8 @@ const fromServer = (r) => ({
   image: r.image_url || SAMPLE.image,
   remote: !!r.image_url,
   ingredients: r.ingredients.map((i) => `${i.name} ${i.amount}`.trim()),
-  steps: r.steps,
+  // 식약처 조리 순서는 "1. 두부를…"처럼 번호로 시작한다. 화면이 동그라미 번호를 따로 그리므로 앞 번호는 지운다
+  steps: r.steps.map((s) => s.replace(/^\d+[.)](?!\d)\s*/, "")),
   favorite: r.is_favorite,
 });
 
@@ -148,8 +149,8 @@ function RecipeDetail() {
               <Ingredients>
                 <h2>재료</h2>
                 <ul>
-                  {recipe.ingredients.map((it) => (
-                    <li key={it}>
+                  {recipe.ingredients.map((it, i) => (
+                    <li key={i}>
                       <Image src="/icons/dot.svg" alt="" width={6} height={6} />
                       {it}
                     </li>
