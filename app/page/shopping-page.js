@@ -46,6 +46,16 @@ const fromServer = (it) => ({
 });
 
 // 서버 레시피 → 저장한 레시피 카드 모양
+// 찜한 레시피를 끝까지 받는다 (서버는 한 번에 최대 50개라 다음 쪽이 있으면 이어서 받는다)
+async function fetchAllFavorites() {
+  const all = [];
+  for (let page = 1; ; page++) {
+    const data = await api(`/api/favorites/?page_size=50&page=${page}`);
+    all.push(...data.results);
+    if (!data.next) return all;
+  }
+}
+
 const recipeFromServer = (r) => ({
   id: r.id,
   name: r.title,
@@ -122,12 +132,9 @@ export default function ShoppingPage() {
   };
   // 1.3 - 1 = 0.30000000000000004 처럼 생기는 소수 오차를 없앤다 (서버는 소수 둘째 자리까지만 받는다)
   const step = (quantity, by) => Math.round((quantity + by) * 100) / 100;
-  // 담기: 처음이면 1개 담고, 이미 담았으면 하나 더
+  // 담기: 처음이면 서버에 저장된 수량 그대로 담고, 이미 담았으면 하나 더
   const add = (item) =>
-    change(
-      item,
-      item.checked ? { quantity: step(item.quantity, 1) } : { checked: true, quantity: 1 },
-    );
+    change(item, item.checked ? { quantity: step(item.quantity, 1) } : { checked: true });
   // X를 한 번 누르면 하나씩 줄고, 1개였으면 담은 목록에서 빠진다
   const remove = (item) =>
     change(item, item.quantity > 1 ? { quantity: step(item.quantity, -1) } : { checked: false });
@@ -276,8 +283,8 @@ function RecipeDialog({ onClose }) {
   useEffect(() => {
     if (!ref.current.open) ref.current.showModal();
     if (isLoggedIn()) {
-      api("/api/favorites/?page_size=50")
-        .then((data) => setFavorites(data.results.map(recipeFromServer)))
+      fetchAllFavorites()
+        .then((list) => setFavorites(list.map(recipeFromServer)))
         .catch((err) => alert(err.message));
       return;
     }
