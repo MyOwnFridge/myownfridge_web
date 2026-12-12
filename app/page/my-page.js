@@ -478,7 +478,7 @@ function AccountDialog({ open, me, onClose, onSaved, onPassword }) {
   };
 
   return (
-    <AuthDialog open={open} onClose={close} labelledBy="account-title">
+    <AuthDialog open={open} onClose={close} labelledBy="account-title" top={70}>
       <h2 id="account-title">계정 정보 변경</h2>
       <DialogText>닉네임과 한 줄 소개를 바꿀 수 있어요.</DialogText>
       {/* 열 때마다 칸을 새로 만들어, 고치다 닫은 내용이 남지 않고 저장된 값으로 채워진다 */}
@@ -492,9 +492,9 @@ function AccountDialog({ open, me, onClose, onSaved, onPassword }) {
         <TextButton type="button" onClick={onPassword}>
           비밀번호 변경
         </TextButton>
-        <Submit type="submit" disabled={busy}>
+        <ActionButton type="submit" disabled={busy} $gap={84}>
           저장
-        </Submit>
+        </ActionButton>
         <ErrorText role="alert">{error}</ErrorText>
       </PasswordForm>
     </AuthDialog>
@@ -543,7 +543,7 @@ function PasswordDialog({ mode, onClose }) {
 
   const changing = mode === "change";
   return (
-    <AuthDialog open={!!mode} onClose={close} labelledBy="password-title">
+    <AuthDialog open={!!mode} onClose={close} labelledBy="password-title" top={70}>
       <h2 id="password-title">{changing ? "비밀번호 변경" : "회원탈퇴"}</h2>
       <DialogText>
         {changing
@@ -561,9 +561,9 @@ function PasswordDialog({ mode, onClose }) {
             <PasswordInput id="pw-again" name="again" autoComplete="new-password" />
           </>
         )}
-        <Submit type="submit" disabled={busy}>
+        <ActionButton type="submit" disabled={busy} $gap={changing ? 133 : 343}>
           {changing ? "비밀번호 바꾸기" : "탈퇴하기"}
-        </Submit>
+        </ActionButton>
         <ErrorText role="alert">{error}</ErrorText>
       </PasswordForm>
     </AuthDialog>
@@ -589,7 +589,7 @@ const Gate = styled.main`
 
 const TextButton = styled.button`
   display: block;
-  margin-top: 24px;
+  margin-top: 28px;
   border: none;
   background: none;
   color: var(--color-gray-500);
@@ -605,12 +605,22 @@ const DialogText = styled.p`
   font-size: 20px;
 `;
 
+// 피그마(계정 정보 변경·회원탈퇴): 제목 y=70, 첫 칸 제목 y=213, 칸 사이 105px
 const PasswordForm = styled.form`
-  margin-top: 40px;
+  margin-top: 59px;
 
   label {
-    margin-top: 24px;
+    margin-top: 18px;
   }
+
+  input[readonly] {
+    color: #828282; /* 바꿀 수 없는 칸(아이디)은 회색 */
+  }
+`;
+
+// 피그마: 버튼 윗부분이 창 맨 위에서 643px. 바로 위 칸이 창마다 달라서 위 간격($gap)을 따로 준다
+const ActionButton = styled(Submit)`
+  margin-top: ${(p) => p.$gap}px;
 `;
 
 // 피그마 MYPAGER 5 / 5-1 (1920px 기준)
