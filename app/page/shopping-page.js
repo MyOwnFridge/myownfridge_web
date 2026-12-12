@@ -7,8 +7,9 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
+import { api, isLoggedIn } from "@/lib/api";
 
-// 지금은 예시 데이터. 백엔드 연결 시 장보기 API에서 받은 목록으로 바꾼다
+// 재료 사진 (목록에 없는 재료는 양파 사진). 로그인하지 않았을 때는 이 재료들을 예시로 보여 준다
 const INGREDIENTS = [
   { name: "양파", image: "/images/onion.png" },
   { name: "계란", image: "/images/ingredients/egg.png" },
@@ -24,6 +25,47 @@ const INGREDIENTS = [
 const imageOf = (name) => INGREDIENTS.find((i) => i.name === name)?.image ?? "/images/onion.png";
 const LACKING = ["양파", "계란", "오이"]; // 내 레시피 중 부족한 재료
 const FIRST_CART = { 양파: 2, 계란: 2, 오이: 2 }; // { 재료 이름: 개수 }
+const SAMPLE = INGREDIENTS.map((i, n) => ({
+  id: n + 1,
+  name: i.name,
+  tags: i.tags,
+  recipe: i.recipe,
+  quantity: FIRST_CART[i.name] ?? 1,
+  checked: i.name in FIRST_CART, // 담았는지
+}));
+
+// 서버 장보기 항목 → 화면 모양. recipes는 이 재료를 쓰는 내 찜 레시피(최대 3개)
+const fromServer = (it) => ({
+  id: it.id,
+  name: it.name,
+  recipe: it.recipes.map((r) => r.title).join(", ") || "없음",
+  quantity: it.quantity,
+  unit: it.unit,
+  checked: it.checked,
+  saved: true, // 서버에 있는 항목
+});
+
+// 서버 레시피 → 저장한 레시피 카드 모양
+// 찜한 레시피를 끝까지 받는다 (서버는 한 번에 최대 50개라 다음 쪽이 있으면 이어서 받는다)
+async function fetchAllFavorites() {
+  const all = [];
+  for (let page = 1; ; page++) {
+    const data = await api(`/api/favorites/?page_size=50&page=${page}`);
+    all.push(...data.results);
+    if (!data.next) return all;
+  }
+}
+
+const recipeFromServer = (r) => ({
+  id: r.id,
+  name: r.title,
+  need: r.ingredients.map((i) => i.name).join(", "),
+  tags: r.tags.map((t) => `#${t}`).join(" "),
+  likes: r.like_count,
+  views: r.view_count,
+  image: r.image_url || "/images/recipe-kimchi-stew.png",
+  remote: !!r.image_url,
+});
 const PER_PAGE = 4;
 
 // 저장한 레시피 창의 카드. 레시피 찾기에서 찜한 id마다 같은 예시를 보여 준다
@@ -39,31 +81,85 @@ const sampleRecipe = (id) => ({
 
 export default function ShoppingPage() {
   const [query, setQuery] = useState("");
-  const [cart, setCart] = useState(FIRST_CART);
+  const [items, setItems] = useState(SAMPLE);
+  const [lacking, setLacking] = useState(LACKING);
   const [recipesOpen, setRecipesOpen] = useState(false);
+  const [busy, setBusy] = useState([]); // 서버에 저장 중인 항목 id·재료 이름 (끝날 때까지 다시 누를 수 없다)
 
-  // 담은 목록은 이 브라우저(localStorage)에 "shoppingCart"로 저장한다
-  // TODO: 백엔드 연결 시 장보기 API 호출로 바꾼다 (이슈 #13)
+  // 로그인했으면 GET /api/shopping-items/ 로 내 장보기 목록을,
+  // GET /api/shopping-items/suggestions/ 로 찜한 레시피 재료 중 냉장고에 없는 재료를 받는다 (이슈 #13)
+  // 로그인하지 않았으면 예시를 보여 준다 (바꿔도 저장되지 않음)
   useEffect(() => {
-    const saved = localStorage.getItem("shoppingCart");
-    // 저장된 값은 화면이 처음 그려진 뒤에 읽는다 (서버가 만든 화면과 맞추려고)
-    if (saved) setCart(JSON.parse(saved));
+    let latest = 0; // 늦게 도착한 옛 응답은 버린다
+    const load = () => {
+      const mine = ++latest;
+      if (!isLoggedIn()) {
+        setItems(SAMPLE);
+        return setLacking(LACKING);
+      }
+      setItems([]);
+      setLacking([]);
+      Promise.all([api("/api/shopping-items/"), api("/api/shopping-items/suggestions/")])
+        .then(([list, suggestions]) => {
+          if (mine !== latest) return;
+          setItems(list.map(fromServer));
+          setLacking(suggestions.map((s) => s.name));
+        })
+        .catch((err) => mine === latest && alert(err.message));
+    };
+    load();
+    window.addEventListener("auth", load);
+    return () => window.removeEventListener("auth", load);
   }, []);
 
-  const save = (next) => {
-    setCart(next);
-    localStorage.setItem("shoppingCart", JSON.stringify(next));
+  // 서버 항목은 PATCH /api/shopping-items/{id}/ 로 바꾸고, 서버가 돌려준 값으로 화면을 맞춘다
+  // 저장이 끝나기 전에 또 누르면 두 요청이 같은 개수를 보내 하나가 사라지므로, 끝날 때까지 막는다
+  const change = async (item, fields) => {
+    if (busy.includes(item.id)) return;
+    setBusy((b) => [...b, item.id]);
+    try {
+      const next = item.saved
+        ? fromServer(
+            await api(`/api/shopping-items/${item.id}/`, { method: "PATCH", body: fields }),
+          )
+        : { ...item, ...fields };
+      setItems((list) => list.map((x) => (x.id === item.id ? next : x)));
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setBusy((b) => b.filter((x) => x !== item.id));
+    }
   };
-  const add = (name) => save({ ...cart, [name]: (cart[name] ?? 0) + 1 });
-  // X를 한 번 누르면 하나씩 줄고, 0개가 되면 목록에서 빠진다
-  const remove = (name) => {
-    const { [name]: count, ...rest } = cart;
-    save(count > 1 ? { ...cart, [name]: count - 1 } : rest);
+  // 1.3 - 1 = 0.30000000000000004 처럼 생기는 소수 오차를 없앤다 (서버는 소수 둘째 자리까지만 받는다)
+  const step = (quantity, by) => Math.round((quantity + by) * 100) / 100;
+  // 담기: 처음이면 서버에 저장된 수량 그대로 담고, 이미 담았으면 하나 더
+  const add = (item) =>
+    change(item, item.checked ? { quantity: step(item.quantity, 1) } : { checked: true });
+  // X를 한 번 누르면 하나씩 줄고, 1개였으면 담은 목록에서 빠진다
+  const remove = (item) =>
+    change(item, item.quantity > 1 ? { quantity: step(item.quantity, -1) } : { checked: false });
+
+  // 부족한 재료를 누르면 그 재료만 보여 준다. 장보기 목록에 없으면 POST /api/shopping-items/ 로 먼저 넣는다
+  const pickLacking = async (name) => {
+    if (query === name) return setQuery(""); // 한 번 더 누르면 전체 보기
+    // 서버가 장보기 재료 이름을 부족한 재료와 같은 표기('계란' -> '달걀')로 저장하므로 이름만 비교하면 된다
+    if (isLoggedIn() && !items.some((i) => i.name === name)) {
+      if (busy.includes(name)) return; // 두 번 눌러 같은 재료가 두 번 들어가지 않게
+      setBusy((b) => [...b, name]);
+      try {
+        const saved = await api("/api/shopping-items/", { method: "POST", body: { name } });
+        setItems((list) => [...list, fromServer(saved)]);
+      } catch (err) {
+        return alert(err.message);
+      } finally {
+        setBusy((b) => b.filter((x) => x !== name));
+      }
+    }
+    setQuery(name);
   };
 
-  const shown = INGREDIENTS.filter((i) => i.name.includes(query.trim()));
-  // 목록에서 뺀 재료가 브라우저에 저장돼 있어도 보여 주지 않는다
-  const picked = Object.entries(cart).filter(([name]) => INGREDIENTS.some((i) => i.name === name));
+  const shown = items.filter((i) => i.name.includes(query.trim()));
+  const picked = items.filter((i) => i.checked);
 
   return (
     <>
@@ -90,7 +186,7 @@ export default function ShoppingPage() {
               </button>
             </Title>
             <Count>
-              살 재료 {INGREDIENTS.length}개 중 {picked.length}개 담았어요
+              살 재료 {items.length}개 중 {picked.length}개 담았어요
             </Count>
             <Search>
               <Image src="/icons/search-outline.svg" alt="" width={27} height={27} />
@@ -103,12 +199,13 @@ export default function ShoppingPage() {
             </Search>
             <Lacking>
               <span>내 레시피 중 부족한 재료</span>
-              {LACKING.map((name) => (
+              {lacking.map((name) => (
                 <button
                   key={name}
                   type="button"
                   aria-pressed={query === name}
-                  onClick={() => setQuery(query === name ? "" : name)} // 한 번 더 누르면 전체 보기
+                  disabled={busy.includes(name)}
+                  onClick={() => pickLacking(name)}
                 >
                   {name}
                 </button>
@@ -117,8 +214,8 @@ export default function ShoppingPage() {
 
             <List>
               {shown.map((i) => (
-                <Row key={i.name}>
-                  <Image src={i.image} alt="" width={110} height={110} />
+                <Row key={i.id}>
+                  <Image src={imageOf(i.name)} alt="" width={110} height={110} />
                   <div>
                     <p>
                       <strong>{i.name}</strong>
@@ -129,7 +226,8 @@ export default function ShoppingPage() {
                   <AddButton
                     type="button"
                     aria-label={`${i.name} 담기`}
-                    onClick={() => add(i.name)}
+                    disabled={busy.includes(i.id)}
+                    onClick={() => add(i)}
                   >
                     담기
                   </AddButton>
@@ -142,17 +240,21 @@ export default function ShoppingPage() {
           <Cart>
             <h3>담은 목록</h3>
             <ul>
-              {picked.map(([name, count]) => (
-                <li key={name}>
-                  <Image src={imageOf(name)} alt="" width={110} height={110} />
+              {picked.map((i) => (
+                <li key={i.id}>
+                  <Image src={imageOf(i.name)} alt="" width={110} height={110} />
                   <div>
-                    <strong>{name}</strong>
-                    <span>{count}개</span>
+                    <strong>{i.name}</strong>
+                    <span>
+                      {i.quantity}
+                      {i.unit || "개"}
+                    </span>
                   </div>
                   <button
                     type="button"
-                    aria-label={`${name} 하나 빼기`}
-                    onClick={() => remove(name)}
+                    aria-label={`${i.name} 하나 빼기`}
+                    disabled={busy.includes(i.id)}
+                    onClick={() => remove(i)}
                   >
                     <CloseIcon />
                   </button>
@@ -170,27 +272,46 @@ export default function ShoppingPage() {
 }
 
 // 피그마 Shopping-recipe: "레시피 보기"를 누르면 뜨는 저장한 레시피 창
-// 열 때마다 새로 만들어지므로 찜 목록(localStorage "pinnedRecipes")을 그때 다시 읽는다
+// 열 때마다 새로 만들어지므로 찜 목록을 그때 다시 읽는다
+// 로그인했으면 GET /api/favorites/ (서버 찜), 아니면 localStorage "pinnedRecipes" (예시)
 function RecipeDialog({ onClose }) {
   const ref = useRef(null);
   const [pinned, setPinned] = useState([]);
+  const [favorites, setFavorites] = useState(null); // 서버 찜 레시피 (로그인했을 때만)
   const [page, setPage] = useState(1);
 
   useEffect(() => {
     if (!ref.current.open) ref.current.showModal();
+    if (isLoggedIn()) {
+      fetchAllFavorites()
+        .then((list) => setFavorites(list.map(recipeFromServer)))
+        .catch((err) => alert(err.message));
+      return;
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPinned(JSON.parse(localStorage.getItem("pinnedRecipes") ?? "[]"));
   }, []);
 
-  const unpin = (id) => {
+  // 서버 찜은 DELETE /api/recipes/{id}/favorite/ 로 푼다
+  const unpin = async (id) => {
+    if (favorites) {
+      try {
+        await api(`/api/recipes/${id}/favorite/`, { method: "DELETE" });
+        setFavorites(favorites.filter((r) => r.id !== id));
+      } catch (err) {
+        alert(err.message);
+      }
+      return;
+    }
     const next = pinned.filter((p) => p !== id);
     setPinned(next);
     localStorage.setItem("pinnedRecipes", JSON.stringify(next));
   };
 
-  const pages = Math.max(1, Math.ceil(pinned.length / PER_PAGE));
+  const all = favorites ?? pinned.map(sampleRecipe);
+  const pages = Math.max(1, Math.ceil(all.length / PER_PAGE));
   const current = Math.min(page, pages); // 찜을 풀어 페이지가 줄면 마지막 페이지로
-  const saved = pinned.slice((current - 1) * PER_PAGE, current * PER_PAGE).map(sampleRecipe);
+  const saved = all.slice((current - 1) * PER_PAGE, current * PER_PAGE);
 
   return (
     <Dialog
@@ -210,7 +331,13 @@ function RecipeDialog({ onClose }) {
           {saved.map((r) => (
             <Card key={r.id}>
               <CardLink href={`/recipes/${r.id}`} aria-label={`${r.name} 자세히 보기`} />
-              <Photo src={r.image} alt={r.name} width={164} height={164} />
+              <Photo
+                src={r.image}
+                alt={r.name}
+                width={164}
+                height={164}
+                unoptimized={r.remote} // 서버 사진은 식약처 주소라 그대로 띄운다
+              />
               <Info>
                 <strong>{r.name}</strong>
                 <p>필요 재료 : {r.need}</p>
