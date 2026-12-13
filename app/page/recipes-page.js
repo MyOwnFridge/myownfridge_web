@@ -9,6 +9,7 @@ import { Suspense, useEffect, useState } from "react";
 import Footer from "@/components/Footer";
 import Header, { HEADER_HEIGHT } from "@/components/Header";
 import { api, isLoggedIn } from "@/lib/api";
+import { LOCAL_FRIDGE, loadLocal } from "@/lib/local";
 
 const LEVEL_ORDER = { 쉬움: 0, 보통: 1, 어려움: 2 }; // 쉬운 레시피부터 보여 준다
 
@@ -16,6 +17,7 @@ const LEVEL_ORDER = { 쉬움: 0, 보통: 1, 어려움: 2 }; // 쉬운 레시피�
 const fromServer = (r, loggedIn) => ({
   id: r.id,
   name: r.title,
+  names: r.ingredients.map((i) => i.name),
   need: r.ingredients.map((i) => i.name).join(", "),
   tags: r.tags.map((t) => `#${t}`).join(" "),
   category: r.cuisine,
@@ -84,6 +86,7 @@ function RecipesContent({ initialQuery, expiring }) {
   const [query, setQuery] = useState(initialQuery);
   const [sort, setSort] = useState(SORTS[0]);
   const [fit, setFit] = useState({}); // 레시피 id → 내가 가진 재료 비율 (0~1). 로그인 전이거나 냉장고가 비면 빈 객체
+  const [guestHave, setGuestHave] = useState(null); // 로그인 전: 이 브라우저 냉장고의 재료 이름들. 로그인했으면 null
   const [myLevel, setMyLevel] = useState(null); // 내 설문 난이도 (쉬움·보통·어려움). 로그인 전이거나 설문 전이면 null
   const [sortOpen, setSortOpen] = useState(false);
   const [pinned, setPinned] = useState([]); // 찜한 레시피 id 목록
@@ -168,7 +171,13 @@ function RecipesContent({ initialQuery, expiring }) {
     let latest = 0;
     const load = () => {
       const mine = ++latest;
-      if (!isLoggedIn()) return setFit({});
+      if (!isLoggedIn()) {
+        // 로그인 전에는 서버가 내 재료를 몰라서, 브라우저 냉장고 재료(유통기한 안 지난 것)와 화면에서 직접 겹쳐 본다
+        const today = new Date().toLocaleDateString("sv"); // 2026-12-13 모양
+        setGuestHave(loadLocal(LOCAL_FRIDGE).filter((it) => !it.expires_at || it.expires_at >= today).map((it) => it.name));
+        return setFit({});
+      }
+      setGuestHave(null);
       fetchAllRecipes("/api/recommendations/?")
         .then((list) => {
           if (mine !== latest) return;
@@ -201,12 +210,18 @@ function RecipesContent({ initialQuery, expiring }) {
     };
   }, [sortOpen]);
 
+  // 로그인 전 겹침 비율. 이름이 서로 들어 있으면 같은 재료로 본다 ("다진 마늘"과 "마늘"). 한 글자(물·무)는 똑같을 때만
+  // shortcut: 서버의 재료 이름 정리(동의어)를 쓰지 않는 간단한 비교, 어긋나는 재료가 많아지면 서버에 비로그인 추천을 만든다
+  const same = (a, b) => a === b || (a.length > 1 && b.length > 1 && (a.includes(b) || b.includes(a)));
+  const guestFit = (r) => r.names.filter((n) => guestHave.some((h) => same(n, h))).length / (r.names.length || 1);
+  const fitNow = guestHave ? Object.fromEntries(recipes.map((r) => [r.id, guestFit(r)])) : fit;
+
   const shown = recipes
     .filter(
       (r) => (category === "전체" || r.category === category) && r.name.includes(query.trim()),
     )
     // 임박 재료 레시피(expiring)는 서버가 많이 겹치는 순으로 보내므로, 정렬을 고르기 전에는 그 순서를 그대로 둔다
-    .sort(expiring && sort === SORTS[0] ? () => 0 : sorter(sort, myLevel, fit));
+    .sort(expiring && sort === SORTS[0] ? () => 0 : sorter(sort, myLevel, fitNow));
 
   return (
     <>
