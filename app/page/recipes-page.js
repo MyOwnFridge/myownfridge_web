@@ -27,11 +27,12 @@ const fromServer = (r, loggedIn) => ({
   favorite: loggedIn ? r.is_favorite : undefined,
 });
 
+const RECOMMEND_EXPIRING = "/api/recommendations/?expiring=1&";
+
 // 레시피는 60개뿐이라 한 번에 다 받아 화면에서 나누고 정렬한다 (한 쪽 최대 50개라 쪽을 넘기며 받음)
 // shortcut: 전부 받아 화면에서 정렬, 레시피가 수백 개로 늘면 서버에 ?ordering=level 을 만든다
 // expiring 이면 GET /api/recommendations/?expiring=1 : 내 임박 재료가 하나라도 들어간 레시피 (많이 겹치는 순)
-async function fetchAllRecipes(expiring) {
-  const path = expiring ? "/api/recommendations/?expiring=1&" : "/api/recipes/?";
+async function fetchAllRecipes(path) {
   const all = [];
   for (let page = 1; ; page++) {
     const data = await api(`${path}page_size=50&page=${page}`);
@@ -46,14 +47,16 @@ const SORTS = ["인기순", "추천순", "최신순", "조회순"];
 // 레시피 정렬. 같으면 쉬운 레시피부터, 그것도 같으면 받은 순서(번호)
 const byLevel = (a, b) => (LEVEL_ORDER[a.level] ?? 9) - (LEVEL_ORDER[b.level] ?? 9) || a.id - b.id;
 // 인기순 = 좋아요 많은 순, 조회순 = 조회수 높은 순, 최신순 = 최근에 올린(번호가 큰) 순
-// 추천순 = 내 설문 난이도(myLevel)에 가까운 순: 보통이면 보통을 먼저, 그다음 쉬움·어려움. 설문 전이면 쉬운 순
-const sorter = (sort, myLevel) => {
+// 추천순 = 점수 높은 순. 점수 = 내가 가진 재료 비율(0~1, fit)×100 - 내 설문 난이도(myLevel)와의 차이×30
+//   예) 재료를 다 가진 한 단계 어려운 레시피(70점) > 재료를 40% 가진 내 난이도 레시피(40점). 냉장고가 비었거나 설문 전이면 있는 쪽만 센다
+const sorter = (sort, myLevel, fit) => {
   const gap = (r) => (myLevel ? Math.abs((LEVEL_ORDER[r.level] ?? 9) - LEVEL_ORDER[myLevel]) : 0);
+  const score = (r) => (fit[r.id] ?? 0) * 100 - gap(r) * 30;
   const key = {
     인기순: (a, b) => b.likes - a.likes,
     조회순: (a, b) => b.views - a.views,
     최신순: (a, b) => b.id - a.id,
-    추천순: (a, b) => gap(a) - gap(b),
+    추천순: (a, b) => score(b) - score(a),
   }[sort];
   return (a, b) => key(a, b) || byLevel(a, b);
 };
@@ -80,6 +83,7 @@ function RecipesContent({ initialQuery, expiring }) {
   const [category, setCategory] = useState("전체");
   const [query, setQuery] = useState(initialQuery);
   const [sort, setSort] = useState(SORTS[0]);
+  const [fit, setFit] = useState({}); // 레시피 id → 내가 가진 재료 비율 (0~1). 로그인 전이거나 냉장고가 비면 빈 객체
   const [myLevel, setMyLevel] = useState(null); // 내 설문 난이도 (쉬움·보통·어려움). 로그인 전이거나 설문 전이면 null
   const [sortOpen, setSortOpen] = useState(false);
   const [pinned, setPinned] = useState([]); // 찜한 레시피 id 목록
@@ -96,7 +100,7 @@ function RecipesContent({ initialQuery, expiring }) {
       const loggedIn = isLoggedIn();
       setRecipes([]);
       setStatus("레시피를 불러오는 중이에요…"); // 렌더 서버가 잠들어 있으면 첫 응답이 30초~1분 걸린다
-      fetchAllRecipes(expiring && loggedIn) // 임박 재료 추천은 로그인해야 받을 수 있다
+      fetchAllRecipes(expiring && loggedIn ? RECOMMEND_EXPIRING : "/api/recipes/?") // 임박 재료 추천은 로그인해야 받을 수 있다
         .then((list) => {
           if (mine !== latest) return;
           setRecipes(list.map((r) => fromServer(r, loggedIn)));
@@ -158,6 +162,32 @@ function RecipesContent({ initialQuery, expiring }) {
     };
   }, []);
 
+  // 추천순에 쓸 재료 겹침: GET /api/recommendations/ 의 matched(가진 재료)·missing(부족한 재료)로 비율을 구한다
+  // shortcut: 서버가 내 난이도보다 어려운 레시피와 겹치는 재료가 없는 레시피는 빼고 보내므로 그건 비율 0으로 센다. 레시피가 늘면 서버가 점수까지 계산하게 한다
+  useEffect(() => {
+    let latest = 0;
+    const load = () => {
+      const mine = ++latest;
+      if (!isLoggedIn()) return setFit({});
+      fetchAllRecipes("/api/recommendations/?")
+        .then((list) => {
+          if (mine !== latest) return;
+          setFit(Object.fromEntries(list.map((r) => [r.id, r.matched.length / (r.matched.length + r.missing.length || 1)])));
+        })
+        .catch(() => {}); // 못 받으면 난이도만으로 정렬한다
+    };
+    load();
+    // 다른 탭에서 냉장고 재료를 바꾸고 돌아오면(focus) 다시 받아 점수에 바로 반영한다
+    window.addEventListener("auth", load);
+    window.addEventListener("survey", load);
+    window.addEventListener("focus", load);
+    return () => {
+      window.removeEventListener("auth", load);
+      window.removeEventListener("survey", load);
+      window.removeEventListener("focus", load);
+    };
+  }, []);
+
   // 정렬 목록이 열려 있을 때 화면 아무 곳이나 누르거나 Esc를 누르면 닫는다
   useEffect(() => {
     if (!sortOpen) return;
@@ -176,7 +206,7 @@ function RecipesContent({ initialQuery, expiring }) {
       (r) => (category === "전체" || r.category === category) && r.name.includes(query.trim()),
     )
     // 임박 재료 레시피(expiring)는 서버가 많이 겹치는 순으로 보내므로, 정렬을 고르기 전에는 그 순서를 그대로 둔다
-    .sort(expiring && sort === SORTS[0] ? () => 0 : sorter(sort, myLevel));
+    .sort(expiring && sort === SORTS[0] ? () => 0 : sorter(sort, myLevel, fit));
 
   return (
     <>
