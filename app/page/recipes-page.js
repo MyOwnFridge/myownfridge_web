@@ -168,8 +168,7 @@ function RecipesContent({ initialQuery, expiring }) {
     let latest = 0;
     const load = () => {
       const mine = ++latest;
-      setFit({});
-      if (!isLoggedIn()) return;
+      if (!isLoggedIn()) return setFit({});
       fetchAllRecipes("/api/recommendations/?")
         .then((list) => {
           if (mine !== latest) return;
@@ -178,11 +177,14 @@ function RecipesContent({ initialQuery, expiring }) {
         .catch(() => {}); // 못 받으면 난이도만으로 정렬한다
     };
     load();
+    // 다른 탭에서 냉장고 재료를 바꾸고 돌아오면(focus) 다시 받아 점수에 바로 반영한다
     window.addEventListener("auth", load);
     window.addEventListener("survey", load);
+    window.addEventListener("focus", load);
     return () => {
       window.removeEventListener("auth", load);
       window.removeEventListener("survey", load);
+      window.removeEventListener("focus", load);
     };
   }, []);
 
